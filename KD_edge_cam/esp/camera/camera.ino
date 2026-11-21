@@ -1,29 +1,40 @@
 /*
- * XIAO ESP32-S3 Sense: capture -> SD -> SFTP/FTP/HTTP receipt -> PIC shutdown.
- * Per wake: capture 4 JPEG frames (discard first, save up to 3), then connect.
- * Pending archives of every age are retried with a persistent round-robin cursor.
- * Images may be incomplete; edge/cloud finalize partial cycles after a timeout.
- * Only acknowledged archives may be reclaimed when SD free space is low.
- * Logs use monotonic uptime. UTC capture time is estimated from edge time when
- * available during the same boot; historical offline capture times stay unknown.
+ * XIAO ESP32S3 Plus + OV5640（直接配線）用トレイルカメラ。
+ * 撮影・SD保存はユーザー環境で動作確認済み。SFTP通信は別途実機確認する。
+ *
+ * 1. PICからの給電で起動し、SDとカメラを初期化する。
+ * 2. CDSで昼夜を判定し、4枚撮影する。最初の1枚を破棄し、最大3枚を保存する。
+ * 3. 撮影後にWi-Fiへ接続し、mDNSでKD_pi_serverのIPを取得する。
+ * 4. 未送信データを巡回再送する。最大3サイクルを試行し、転送予算は60秒。
+ * 5. Piの保存完了通知を照合して送信済みと記録する。推論完了は待たない。
+ * 6. ログ保存とSD終了処理後、DONEをHIGHにしてPICによる電源遮断を待つ。
+ *
+ * 転送方式はtransfer_config.hで選択（既定SFTP、FTP/HTTPも実装）。
+ * SFTPの鍵・ホスト鍵指紋はtransfer_secrets.hとSDカードに設定する。
+ * 画像が3枚未満でも、1枚以上とログがあれば転送対象になる。
+ * SD空き容量不足時は送信済みの過去サイクルのみ削除し、未送信分を保持する。
+ * ログ時刻は起動後の経過時間。同一起動中のPi時刻から撮影UTCを推定する。
+ * オフラインだった過去サイクルの撮影UTCは後の起動では補完しない。
+ * ESP32自身はスリープしない。撮影後の待機時間と強制電源遮断はPICが管理する。
+ * Arduino IDEでのビルド・書き込み準備はKD_edge_cam/BUILD.mdを参照。
  */
 
 // =======================================================
 // Includes
 // =======================================================
-#include "esp_bt.h"      // For disabling Bluetooth
+#include "esp_bt.h"      // Bluetooth APIヘッダー（本スケッチでは停止APIを呼ばない）
 #include "esp_camera.h"
 #include "freertos/FreeRTOS.h" // For tasks
 #include "freertos/task.h"     // For Task Handles
 #include "mbedtls/sha256.h"    // For SHA256 hashing
 #include <Arduino.h>
-#include <ArduinoJson.h> // Though not currently used, kept for potential future use
+#include <ArduinoJson.h> // 転送マニフェスト生成、Piの状態・受領通知の解析
 #include <ESPmDNS.h>     // For mDNS hostname resolution
 #include <HTTPClient.h>
 #include <SD.h>
 #include <SPI.h>
 #include <WiFi.h>
-#include <algorithm> // C++ STL sort etc.W
+#include <algorithm> // 標準アルゴリズム
 #include <cstdarg>   // For variadic functions (LOG_PRINTF)
 #include <esp_mac.h> // For MAC address
 #include <esp_system.h>
@@ -47,7 +58,7 @@ SET_LOOP_TASK_STACK_SIZE(64 * 1024);
 // Hardware Pin Definitions
 // =======================================================
 #define CAMERA_MODEL_XIAO_ESP32S3
-#include "camera_pins.h" // Include the board-specific camera pin definitions
+#include "camera_pins.h" // 既存OV5640直接配線のピン定義。PlusのB2B接続を意味しない
 
 // Forward declarations
 static String deviceIdHex();
@@ -62,8 +73,8 @@ constexpr uint8_t PIN_SD_PWR = 44; // SD Card Power Control
 
 constexpr uint8_t PIN_DONE = 3;      // PIC microcontroller DONE signal (HIGH = shutdown)
 constexpr uint8_t PIN_CDS = 2;       // CDS Light Sensor Input (Analog)
-constexpr uint8_t PIN_BATT_SENSE = 4;// 2.1V Battery voltage drop detection
-constexpr uint8_t PIN_PIC_IN = 5;    // Input from PIC microcontroller
+constexpr uint8_t PIN_BATT_SENSE = 4;// 外部電池監視回路用の定義のみ。読み取り処理は未実装
+constexpr uint8_t PIN_PIC_IN = 5;    // PIC信号入力用の定義のみ。読み取り処理は未実装
 
 constexpr uint8_t PIN_FLASH = 6;     // Flash LED (5VA DCDC) Control Output
 
@@ -78,11 +89,11 @@ constexpr char WIFI_PASS[] = "wakaW1sat0";
 constexpr uint32_t WIFI_TIMEOUT =
     30000; // Wi-Fi connection attempt timeout (ms)
 constexpr char PI_MDNS_HOST[] =
-    "raspberrypi"; // mDNS hostname of your Pi server (e.g., "edge.local")
+    "raspberrypi"; // PiのmDNSホスト名（.localを除く）
 
 // These will be populated after mDNS resolution
 IPAddress PI_IP;
-String PI_HOST;       // Base URL (e.g., "http://192.168.1.10:5000")
+String PI_HOST;       // HTTP用ベースURL（http://<PiのIP>:8000）
 String PI_UPLOAD_URL; // Full URL for image uploads
 String PI_HEALTHZ;    // Full URL for Pi server health check
 String PI_ESPLOG_URL; // Full URL for ESP log chunk uploads
@@ -101,14 +112,10 @@ constexpr uint8_t NUM_SHOTS_TOTAL =
 constexpr uint8_t NUM_SHOTS_SAVE = 3;      // Number of shots to actually save
 constexpr uint32_t SHOT_INTERVAL_MS = 500; // Interval between shots (ms)
 constexpr int MAX_ARCHIVE_CYCLES =
-    100; // Legacy setting; free-space reclamation protects all pending cycles
-constexpr uint32_t UPLOAD_BUDGET_MS = 60000; // Bound work per wake cycle
-constexpr uint32_t MIN_FREE_SPACE_MB = 30;
+    100; // 旧設定。現在は件数ではなく空き容量で削除を判断するため未使用
+constexpr uint32_t UPLOAD_BUDGET_MS = 60000; // 転送開始からの予算。撮影・Wi-Fi接続は含まない
+constexpr uint32_t MIN_FREE_SPACE_MB = 30; // 空き容量の下限（MiB）
 } // namespace param
-
-// =======================================================
-// Status LED Control (using a dedicated FreeRTOS task)
-// =======================================================
 
 // =======================================================
 // Global Variables
@@ -179,11 +186,12 @@ static String nowTimestamp() {
 // =======================================================
 // Logging Functions (Serial + SD Card + Memory Buffer)
 // =======================================================
-static File g_logFile;           // File handle for the daily SD log
-static String g_curLogName = ""; // Name of the currently open daily log file
+static File g_logFile;           // /logs/serial.logの追記ハンドル
+static String g_curLogName = ""; // 開いているログのパス（日付別ではない）
 
 /**
- * @brief Opens the bounded serial log, independent of UTC synchronization.
+ * @brief /logs/serial.logを開く。既存サイズが512KiB以上なら.1へ退避する。
+ * 関数名は旧実装由来。日付ではなく、起動時のファイルサイズでローテーションする。
  */
 static void openNewDailyLogFile() {
   time_t now = time(nullptr);
@@ -194,7 +202,7 @@ static void openNewDailyLogFile() {
   String newLogName = name; // Use String for comparison
   if (g_curLogName != newLogName) {
     if (g_logFile) {
-      g_logFile.close(); // Close previous day's log if open
+      g_logFile.close(); // 開いているログを閉じてから切り替える
     }
     g_curLogName = newLogName;
     File existing = SD.open(g_curLogName, FILE_READ);
@@ -233,7 +241,7 @@ static void LOG_RAW(const char *s) {
  * @return Number of characters written (excluding null terminator).
  */
 static int LOG_PRINTF(const char *fmt, ...) {
-  char tmp[256]; // Static buffer for formatted output
+  char tmp[256]; // スタック上の固定長整形バッファ
   va_list args;
   va_start(args, fmt);
   // Use vsnprintf for safe formatted output into the buffer
@@ -295,12 +303,11 @@ static size_t countLines(const char *path) {
   return lines;
 }
 
-/** @brief Rotates a log file by renaming it (e.g., esp.log ->
- * esp.log.YYYYMMDD_HHMMSS). */
+/** @brief 既存の退避ファイルを削除し、ログを<path>.1へ移動する。 */
 static void rotate(const char *path) {
   String newPath = String(path) + ".1"; // Bounded retention, independent of wall clock
   LOG_PRINTF("[LOG] Rotating %s -> %s\n", path, newPath.c_str());
-  SD.remove(newPath); // Ensure target is clear (unlikely to collide but safe)
+  SD.remove(newPath); // 退避先は1世代のみ保持する
   if (!SD.rename(path, newPath)) {
     LOG_PRINTF("[ERR] Failed to rotate log file %s\n", path);
   }
@@ -337,7 +344,7 @@ static bool appendWithRotate(const char *path, const String &s,
 // =======================================================
 /**
  * @brief Connects the ESP32 to the configured Wi-Fi network (STA mode).
- * Updates status LED during the process.
+ * 接続待ち上限はWIFI_TIMEOUT。成功時にIP・RSSI・接続時間を記録する。
  */
 static void initWiFi() {
   g_tWifiStart = millis(); // Record start of WiFi connection
@@ -358,7 +365,7 @@ static void initWiFi() {
       return; // Exit if connection timed out
     }
     Serial.print("."); // Visual progress on Serial
-    // The LED task handles blinking, just check status periodically
+    // 接続状態を500ms間隔で確認する。状態表示用LEDタスクはない。
     vTaskDelay(pdMS_TO_TICKS(500));
   }
 
@@ -417,17 +424,14 @@ static bool initCamera() {
     return false;
   }
 
-  // Optional: Get sensor object to configure settings like V-Flip, brightness
-  // etc. sensor_t * s = esp_camera_sensor_get(); s->set_vflip(s, 1);       //
-  // Example: Flip camera image vertically s->set_brightness(s, 0); // Example:
-  // Set brightness (-2 to 2)
+  // センサーの反転・明るさなどはここでは追加設定しない。
 
   return true; // Success
 }
 
 /**
- * @brief Powers down camera pins to reduce leakage during deep sleep/light
- * sleep.
+ * @brief 撮影終了後、Wi-Fi・転送中のカメラ端子をプルダウンする。
+ * 呼び出し前にesp_camera_deinit()でカメラドライバーを終了する。
  */
 static void powerDownCameraPins() {
   LOG_PRINTLN("[PWR ] Powering down camera pins...");
@@ -451,9 +455,7 @@ static void powerDownCameraPins() {
     }
   }
 
-// RESET pin - usually active low, so keeping it low might hold it in reset?
-// Or just set to input to float/weak pull.
-// For now, let's treat it like others.
+// RESETが定義されている場合も入力プルダウンにする。
 #if defined(RESET_GPIO_NUM) && RESET_GPIO_NUM != -1
   pinMode(RESET_GPIO_NUM, INPUT_PULLDOWN);
 #endif
@@ -477,8 +479,7 @@ static void powerDownSdCardPins() {
   }
   pinMode(hw::PIN_SD_PWR, OUTPUT);
   digitalWrite(hw::PIN_SD_PWR, LOW);
-  // CSピン（Chip
-  // Select）はLOWに引っ張るとSDカードがアクティブになり電力を消費するため、PULLUPにします
+  // SD電源停止後、CSを入力プルアップ、その他のSPI端子を入力プルダウンにする。
   pinMode(hw::SD_CS, INPUT_PULLUP);
   int otherSdPins[] = {hw::SD_MOSI, hw::SD_MISO, hw::SD_SCK};
   for (int pin : otherSdPins) {
@@ -627,7 +628,7 @@ static void markAsUploaded(const String &cid) {
   File file = SD.open(UPLOADED_LIST_PATH, FILE_APPEND);
   if (!file) {
     LOG_PRINTLN("[ERR] Failed to open upload list file for appending!");
-    // Potential issue: list in memory and file are now out of sync
+    // メモリ側にも登録せず、次回の再送対象として残す。
     return;
   }
   size_t written = file.println(cid);
@@ -696,6 +697,7 @@ static CameraSftpClient g_fileTransfer;
 static CameraFtpClient g_fileTransfer;
 #endif
 
+// PiのUTCで時刻を合わせ、今回の撮影時刻を起動後の経過時間から推定してSDへ保存する。
 static void syncCaptureClock(time_t epoch) {
   if (epoch <= 1700000000) return;
   timeval tv = {epoch, 0};
@@ -710,6 +712,7 @@ static void syncCaptureClock(time_t epoch) {
   LOG_PRINTF("[TIME] Edge UTC=%lld; capture UTC estimated from uptime.\n", (long long)epoch);
 }
 
+// 選択したSFTP/FTP接続を再利用する。SFTPではPiホスト鍵の照合と公開鍵認証を行う。
 static bool connectFileTransfer() {
   if (g_fileTransfer.connected()) return true;
 #if CAMERA_TRANSFER_MODE == CAMERA_TRANSPORT_SFTP
@@ -727,6 +730,12 @@ static bool connectFileTransfer() {
   return ok;
 }
 
+/**
+ * @brief SFTP/FTPでファイルとJSONマニフェストを送り、Piの保存完了通知を待つ。
+ * .partで転送し、データ確定後にマニフェストを.readyへ変更して受信処理に公開する。
+ * 成功条件はstatus、SHA-256、receipt_idの一致。転送完了だけでは成功としない。
+ * imgIdxは画像1〜3、ログ0。受領通知を確認できなければSD上のデータを再送対象に残す。
+ */
 static bool uploadTransferFile(const String &path, const String &cycleId, int imgIdx) {
   if (!connectFileTransfer()) return false;
   const uint32_t started = millis();
@@ -797,9 +806,9 @@ static bool uploadTransferFile(const String &path, const String &cycleId, int im
 
 /**
  * @brief Uploads a single file using the configured SFTP, FTP or HTTP transport.
- * @param url The full URL endpoint on the Pi server.
+ * @param url HTTPモードで使うPiのAPI URL。SFTP/FTPでは参照しない。
  * @param path The path to the file on the ESP32's SD card.
- * @param ctype The Content-Type header value (e.g., "image/jpeg").
+ * @param ctype HTTPモードのContent-Type（例：image/jpeg）。
  * @param cycleId The cycle ID associated with this file.
  * @param imgIdx The image index (1, 2, or 3) if applicable, 0 otherwise (for
  * log file).
@@ -948,9 +957,6 @@ long getSeqNumFromCid(const String &cid) {
     LOG_PRINTLN("[ERR] Sequence number out of range.");
     return -1;
   }
-  // Fallback using Arduino String toInt() if std::stol fails compilation (less
-  // safe) long seqNum = seqStr.toInt(); return (seqNum == 0 && seqStr != "0") ?
-  // -1 : seqNum; // Basic check if toInt failed
 }
 
 // --- Archive Cleanup Helpers ---
@@ -1008,7 +1014,9 @@ static std::list<String> listCycleDirs(const char *dirPath) {
 
 /**
  * @brief
- * 最新のサイクルから順にスキャンし、未送信のものを最大3件までアップロードする。
+ * サイクル連番順の一覧を、SDに保存した巡回位置の次から走査する。
+ * 年齢にかかわらず未送信分を対象に、最大3サイクル・転送予算60秒で試行する。
+ * 画像1枚以上とログが必要。存在する画像とログの受領確認後に送信済みとする。
  */
 static void uploadPendingData() {
   g_tUploadStart = millis(); // Record start of upload
@@ -1139,7 +1147,7 @@ static void uploadPendingData() {
 }
 
 /***********************************************************
- * 12.  Cycle / Logging chunks
+ * サイクルごとのログ保存
  ***********************************************************/
 /**
  * @brief Extracts the log messages generated during the current cycle from the
@@ -1172,7 +1180,7 @@ static bool updateEspLogAppendRotate(const String &chunk) {
 }
 
 /**
- * @brief Saves the current log chunk to SD card and clears the memory buffer.
+ * @brief 未保存ログをSDへ追記する。保存成功時のみ保存済み部分をメモリから除く。
  * @param label A label indicating when the log was saved (e.g., "early", "final").
  */
 static bool saveCurrentLogChunkToSD(const char* label) {
@@ -1202,7 +1210,7 @@ static bool saveCurrentLogChunkToSD(const char* label) {
 }
 
 /***********************************************************
- * 14.  Light (CDS) & Motor Control
+ * 昼夜判定（CDS）と撮影用照明制御
  ***********************************************************/
 namespace lux {
 constexpr int THRESH = 2800;
@@ -1277,8 +1285,8 @@ static bool removeDirRecursive(const String &path) {
   }
   return success;
 }
-/** @brief Cleans up oldest archive directories if count exceeds
- * MAX_ARCHIVE_CYCLES. */
+/** @brief 空き容量が30MiB未満なら、送信済みの古いサイクルから削除する。
+ * 現在のサイクルと未送信サイクルは削除対象から除外する。 */
 static void cleanupOldArchives() {
   LOG_PRINTLN("[GC] Checking free space...");
 
@@ -1312,7 +1320,7 @@ static void cleanupOldArchives() {
              "cleanup...\n",
              freeMB, param::MIN_FREE_SPACE_MB);
 
-  std::list<String> cycleDirs = listCycleDirs("/archive"); //
+  std::list<String> cycleDirs = listCycleDirs("/archive");
   if (cycleDirs.empty()) {
     LOG_PRINTLN(
         "[GC] Archive is empty, but free space is still low. Cannot cleanup.");
@@ -1328,11 +1336,11 @@ static void cleanupOldArchives() {
     String dirPath = "/archive/" + oldestCid;
     LOG_PRINTF("[GC] Removing old cycle: %s\n", dirPath.c_str());
 
-    if (removeDirRecursive(dirPath)) { // [cite: 328]
+    if (removeDirRecursive(dirPath)) {
       // ディレクトリ削除成功
       removedCount++;
       g_uploadedCidList.remove(
-          oldestCid); // [cite: 349] メモリ上のアップロード履歴からも削除
+          oldestCid); // メモリ上のアップロード履歴からも削除
 
       // 6. 削除後に再度、空き容量をチェック
       // (注: 毎回 usedBytes を呼ぶのは高コストですが確実です)
@@ -1364,26 +1372,28 @@ static void cleanupOldArchives() {
   // 7. 削除処理が完了した後、アップロード履歴ファイルを更新する
   if (removedCount > 0) {
     // メモリリストの変更をSDカードファイルに反映する
-    File file = SD.open(UPLOADED_LIST_PATH, FILE_WRITE); // [cite: 352]
+    File file = SD.open(UPLOADED_LIST_PATH, FILE_WRITE);
     if (file) {
       for (const String &cid : g_uploadedCidList) {
-        file.println(cid); // [cite: 353]
+        file.println(cid);
       }
-      file.close(); // [cite: 354]
+      file.close();
       LOG_PRINTLN("[GC] Rewrote uploaded CIDs list file.");
     } else {
       LOG_PRINTLN("[ERR] Failed to open uploaded list file for rewriting after "
-                  "GC!"); // [cite: 355]
+                  "GC!");
     }
   }
 }
 
+/** @brief SDを終了し、DONEをHIGHにしてPICの電源遮断を待ち続ける。
+ * 通常の撮影後インターバルとタイムアウトはPIC側で制御する。 */
 static void requestShutdownAndWait() {
   LOG_PRINTLN("[SHUTDOWN] Task completed. Requesting PIC to cut power...");
   
   powerDownSdCardPins();
   
-  // デバッグ用：本当にこの行まで到達しているか確認するためLEDを点灯
+  // デバッグ表示として撮影用照明を点灯する。PICが給電を切るまでHIGHを維持する。
   pinMode(hw::PIN_FLASH, OUTPUT);
   digitalWrite(hw::PIN_FLASH, HIGH);
   
@@ -1395,7 +1405,7 @@ static void requestShutdownAndWait() {
 }
 
 /***********************************************************
- * 16.  Cycle Logic
+ * サイクルIDの生成と撮影シーケンス
  ***********************************************************/
 /** @brief Gets the device's unique MAC address as a hex String. */
 static String deviceIdHex() {
@@ -1427,7 +1437,8 @@ static uint32_t read() {
   }
   return v;
 }
-/** @brief Writes the new sequence number safely using a temporary file. */
+/** @brief 一時ファイルに連番を書き、旧ファイルを削除して置換する。
+ * 置換中の電源断からの復旧処理は未実装。失敗はログに記録する。 */
 static void write(uint32_t v) {
   // Write to temporary file first
   File tmp = SD.open("/seq.tmp", FILE_WRITE);
@@ -1468,7 +1479,7 @@ static String makeCycleIdNoTime() {
 
 /**
  * @brief Main function for the capture sequence. Called once per wake cycle.
- * Applies day/night actions, takes 4 shots (discards 1st), saves 3.
+ * 昼夜の照明制御後に4枚撮影し、初回を破棄して最大3枚保存する。
  */
 static void beginCapture() {
   LOG_PRINTLN("[STEP] Cycle Start: Capture Sequence");
@@ -1477,7 +1488,7 @@ static void beginCapture() {
   g_tBegin = millis();             // Record start time
   g_syslogStartOff = 0; // Include boot/storage diagnostics in the first checkpoint
 
-  // Apply LED/Motor actions based on current light level
+  // CDSの値に応じて撮影用照明を切り替える。
   bool night = isNight();
   applyDayNightActions(night);
 
@@ -1521,7 +1532,7 @@ static void beginCapture() {
     LOG_PRINTF("[WARN] Capture sequence incomplete or failed. Saved %d out of "
                "%d required shots.\n",
                savedCount, param::NUM_SHOTS_SAVE);
-    // Incomplete cycles will be skipped by the upload logic later
+    // 保存が一部成功していれば、残った画像とログを後段の転送対象にする。
   }
   g_tCapEnd = millis(); // Record end of capture
   File metadata = SD.open("/archive/" + g_cycleId + "/capture_meta.json", FILE_WRITE);
@@ -1533,35 +1544,32 @@ static void beginCapture() {
 }
 
 /***********************************************************
- * 17.  Setup / Loop
+ * 起動処理と終了待ち
  ***********************************************************/
 /**
- * @brief Main setup function, runs once after boot or wake-up.
+ * @brief PICからの給電によるコールドブート後、1回の撮影・転送処理を実行する。
+ * 通常は最後のrequestShutdownAndWait()から戻らず、loop()には到達しない。
  */
 void setup() {
   Serial.begin(115200);
   delay(500); // Allow Serial Monitor time to connect
 
-  // Start the status LED task
-  // Solid LED indicates booting
+  // 起動ログ。Piとの同期前なのでUTCは未確定として扱う。
   LOG_PRINTLN("\n=== ESP-CAM Boot: UTC unknown until edge synchronization ===");
   g_tWake = millis();
-  // Record wake-up time
-
-  // If code reaches here, wake reason was PIR or Timer
+  // 起動後の時刻を記録する。ESP32側ではPIR・タイマーの起動原因を判別しない。
 
   // --- Initialize Hardware ---
   // Pin Modes
 
   pinMode(hw::PIN_DONE, OUTPUT);
   digitalWrite(hw::PIN_DONE, LOW);
-  // Wake pin
+  // DONEは処理中LOW、照明は昼夜判定後に制御する。
   pinMode(hw::PIN_FLASH, OUTPUT); // Flash LED
-  // Motor IN1
+  // CDSのアナログ入力を初期化する。
   pinMode(hw::PIN_CDS, INPUT);
   analogSetAttenuation(
-      ADC_11db); // Use 11dB attenuation for full-range (0-3.3V) analog reading
-  // Status LED (GPIO 4) pin mode is set within its task
+      ADC_11db); // CDS入力のADC減衰量を設定する。
 
   // Initial Pin States
   digitalWrite(hw::PIN_FLASH, LOW);
@@ -1577,9 +1585,8 @@ void setup() {
   if (!g_sdReady) {
     LOG_PRINTLN("[FAIL] SD Card Mount Failed! -> Sleeping");
     delay(3000);
-    // Show error blink for 3 seconds
+    // SD初期化失敗時もPICに終了通知を出して電源遮断を待つ。
     requestShutdownAndWait();
-    // Enter sleep (will skip cooldown)
   }
   elog::ensure();
   // Ensure /logs directory exists
@@ -1595,48 +1602,38 @@ void setup() {
     requestShutdownAndWait();
   }
 
-  // 2. Perform Capture Sequence (Takes priority)
-  // Fast blink indicates capturing
-  beginCapture(); // Takes 4 shots, saves 3 to /archive/[cycleId]
-  // Solid ON indicates capture finished
+  // 2. ネットワーク接続より先に撮影し、最大3枚をSDへ保存する。
+  beginCapture(); // 保存先：/archive/<CID>/<CID>-<番号><n|d>.jpg
 
-  // ▼▼▼ ★★★ 修正箇所 (ここから) ★★★ ▼▼▼
-  // (goDeepSleepNow から移動)
-  // --- Save current cycle log chunk (Moved BEFORE upload attempt) ---
+  // 通信に失敗しても撮影時の診断情報が残るよう、先にログをSDへ保存する。
   saveCurrentLogChunkToSD("early");
-  // ▲▲▲ ★★★ 修正箇所 (ここまで) ★★★ ▲▲▲
 
-  // 3. Network Operations (Attempt after capture)
+  // 3. Wi-Fi接続後、Piを探索して未送信分を巡回再送する。
   initWiFi();
-  // Tries to connect (LED: BLINK_SLOW -> ON or OFF)
   if (WiFi.status() == WL_CONNECTED) {
     loadUploadedList();
     // Load upload history from SD
-    if (resolvePiHost()) { // Find Pi Server (LED: BLINK_SLOW -> ON)
+    if (resolvePiHost()) { // mDNSでPiのIPアドレスを取得する。
       uploadPendingData();
-      // Attempt upload (LED: BLINK_FAST during transfers)
     } else {
       LOG_PRINTLN("[ERR] Failed to resolve Pi host via mDNS.");
-      // LED remains ON from successful WiFi connection
     }
   } else {
     LOG_PRINTLN("[WIFI] Not connected, skipping mDNS and uploads.");
-    // LED should be OFF due to initWiFi failure
   }
 
-  // 4. Enter Sleep (includes cooldown)
+  // 4. 通信結果を保存し、SD整理後にPICへ終了通知する。
   LOG_PRINTLN("[STEP] All tasks complete. Saving logs before PIC shutdown.");
   // Save remaining logs generated during Wi-Fi and Upload phases
   saveCurrentLogChunkToSD("final");
   cleanupOldArchives();
-  requestShutdownAndWait(); // Saves logs, cleans archive, waits 30s, sets pins,
-                            // sleeps
+  requestShutdownAndWait(); // 最終ログ保存・SD停止・DONE通知後、電源遮断まで待機する。
 }
 
 void loop() {
-  // If execution unexpectedly reaches here, log an error and force sleep
+  // 想定外にsetup()から戻った場合も、ログを出してPICへ終了通知する。
   LOG_PRINTLN("[FATAL] Execution reached main loop! This should not happen. "
               "Forcing sleep.");
-  delay(2000); // Show error blink
+  delay(2000); // 診断ログ出力後の待機（点滅処理はない）。
   requestShutdownAndWait();
 }

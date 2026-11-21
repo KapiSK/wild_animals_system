@@ -1,0 +1,339 @@
+\RequirePackage[T1]{fontenc}
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+
+\usepackage{luatexja}
+\usepackage[haranoaji]{luatexja-preset}
+\setmainfont{TeX Gyre Termes}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\renewcommand{\abstractname}{概要}
+\renewcommand{\IEEEkeywordsname}{キーワード}
+\renewcommand{\figurename}{図}
+\renewcommand{\tablename}{表}
+\renewcommand{\refname}{参考文献}
+\begin{document}
+
+\title{農村・山間地域の鳥獣被害対策に向けた通信効率を重視するエッジ・クラウド監視システムの開発
+%\thanks{Identify applicable funding agency here. If none, delete this.}
+}
+
+\author{\IEEEauthorblockN{Kota Sato}
+\IEEEauthorblockA{\textit{Graduate School of Science and Technology} \\
+\textit{Shinshu University}\\
+Nagano, Japan \\
+25w6039c@shinshu-u.ac.jp}
+\and
+\IEEEauthorblockN{Shungo Ito}
+\IEEEauthorblockA{\textit{Graduate School of Science and Technology} \\
+\textit{Shinshu University}\\
+Nagano, Japan \\
+25w6010e@shinshu-u.ac.jp}
+\and
+\IEEEauthorblockN{Shimpei Sato}
+\IEEEauthorblockA{\textit{Faculty of Engineering} \\
+\textit{Shinshu University}\\
+Nagano, Japan \\
+satos@shinshu-u.ac.jp}
+\and
+\IEEEauthorblockN{Daisuke Matsuo}
+\IEEEauthorblockA{\textit{Organization for IT Initiatives} \\
+\textit{Shinshu University}\\
+Nagano, Japan \\
+daisuke\_matsuo@shinshu-u.ac.jp}
+\and
+\IEEEauthorblockN{Lin Shan}
+\IEEEauthorblockA{\textit{Organization for IT Initiatives} \\
+\textit{Shinshu University}\\
+Nagano, Japan \\
+shanlin@shinshu-u.ac.jp}
+}
+
+\maketitle
+
+\begin{abstract}
+日本の農村・山間地域では野生動物による農作物被害が深刻な問題となっており、限られた通信基盤と費用の制約の下で継続的な監視が求められている。本論文では、鳥獣被害対策のために複数のトレイルカメラを用いる、通信効率を重視したエッジ・クラウド監視システムを提示する。提案システムは、エッジカメラ、エッジサーバー、クラウドサーバーの3層から構成される。複数のカメラをローカルエリアネットワークでエッジサーバーに接続し、1つの携帯通信回線を共有する。クラウドへ転送する画像数を削減するため、2段階の動物検出処理を採用する。エッジサーバーには軽量AIモデルであるYOLOv8nを配置し、風や植生の動きなどの環境要因により生じる空撮影画像を選別する。一方、クラウドでは通知前にMegaDetector v5aによる再確認を行う。エッジでの選別により、送信対象となる撮影イベント数は昼間に81.2\%、夜間に50.7\%削減された。MegaDetectorの参照ラベルに対する再現率は、それぞれ93.8\%と68.4\%であり、夜間検出の改善が必要であることが示された。
+\end{abstract}
+
+\begin{IEEEkeywords}
+野生動物監視、エッジ・クラウド構成、エッジAI、物体検出、モノのインターネット（IoT）
+\end{IEEEkeywords}
+
+\section{はじめに}
+日本では鳥獣被害が深刻な問題となっており、2024年度の農作物被害額は188億円に達している。このため、鳥獣被害対策は喫緊の課題である\cite{maff}。
+
+効果的な対策には、動物がいつ、どこに存在するかという情報と、適時の通知が必要である。従来、この目的の野生動物監視には、受動赤外線（PIR）センサーを備えた自動撮影式のトレイルカメラが用いられてきた\cite{Tabak2019,Beery2019,rs18030502}。これらの装置は画像をSDカードに記録し、後から人手で回収する。情報を適時に提供するため、遠隔通知機能を持つIoT監視システムや、衛星通信に接続されたカメラトラップが開発されている\cite{Whytock2023,Patkar2025,9345858}。
+
+しかし、通信機能を備えたカメラの大規模展開には、費用と効率の面で課題がある。第1に、誤作動によって動物が写っていない「空撮影画像」が生じる\cite{Beery2019}。これにより通信トラフィックが増加し、人手による画像の仕分けも必要になる。第2に、個別のLTE回線契約や高価なカメラ本体が、初期費用と運用費用を増大させる。さらに、既存のエッジAIカメラは相応の電力を消費するため、商用電源のない環境での運用には大型の太陽光パネルや大容量の電池が必要となる\cite{Sato2022}。これらは設置場所を制約し、農業従事者や自治体にとって大きな導入障壁となる。
+
+これらの課題に対し、深層学習による高精度な動物検出\cite{10394750,10126065}、空撮影画像の除去\cite{Tabak2019,Beery2019,VELASCOMONTERO2024102815}、エッジ装置の省電力化\cite{IEICE2020,Sato2022,VELASCOMONTERO2024102815}などが検討されてきた。本研究では、これらの取り組みを踏まえ、共通の監視ネットワーク内で画像取得、選別、通知をどのように分担するかを検討する。
+
+本研究では、撮影のみを担うエッジカメラ、YOLOv8nによる選別を行う共有エッジサーバー、MegaDetectorによる再確認と通知を行うクラウドサーバーからなる3層システムを提案する。ローカルWLANを介してカメラを共通のLTE上り回線に接続し、カメラごとの携帯回線契約を不要にする。想定対象は、イノシシ、ニホンジカ、ニホンザル、ニホンカモシカ、クマ、タヌキ、キツネなどである。本システムはこれらの種を個別に識別するのではなく、動物の存在を検出する。送信削減、参照検出結果との一致度、消費電力、通信範囲、通知処理時間を評価する。
+
+\section{関連研究}
+
+深層学習は野生動物監視の効率化に広く用いられている。Tabakら\cite{Tabak2019}は、大規模なカメラトラップ画像データセットを用いて畳み込みニューラルネットワーク（CNN）モデルを学習し、米国の評価画像で約98\%の種分類正解率を報告した。MegaDetector\cite{Beery2019}は、多様な地理的地域のカメラトラップ画像で事前学習された汎用物体検出モデルである。Fennellら\cite{Fennell2022}は、MegaDetectorが見逃しを抑えながら動物を正確に検出できると報告した。Hitchcockらは、汎用検出器、種分類器、人手による確認を組み合わせた半自動ワークフローを提案した\cite{rs18030502}。Mulero-P{\'a}zm{\'a}nyらは、全体モデルとグループ別の専門モデルを組み合わせ、初めに背景と分類された画像も再評価する手法を提案した\cite{Mulero2025}。
+
+衛星通信による通知は、地上通信の圏外にも監視範囲を拡張する\cite{Whytock2023}。Raspberry Piを用いたシステムでは、YOLOv8nによるエッジ検出\cite{Patkar2025}や、追跡に基づく重複送信の抑制\cite{Computers2025}が実現されている。このほか、YOLOによる侵入検出\cite{10716895,11459678}、PTZカメラによる追跡\cite{SMC2024}、PIRを起点とする通知\cite{11337723}などの応用がある。ただし、推論機能を持つカメラノードの電力要求は、商用電源のない環境への設置において依然として課題である\cite{IEICE2020,Sato2022}。
+
+Satoらは、公衆回線通信の機能を親ノードに分離し、動物検出と警報機能を残した子ノードの電力要求を低減した\cite{Sato2022}。システム費用や通信遅延の低減を目的として、Raspberry Piのようなゲートウェイ装置に主要な処理を担わせる階層型エッジコンピューティング手法も提案されている\cite{8912138}。さらに、エッジ推論とクラウドデータベースを連携させるIoT構成も実装されている\cite{9345858}。各カメラで推論を行う場合、設置するすべてのノードで計算資源と電力の要求に対応する必要がある。Saitoらは、低消費電力の補助ボードを用いて待機中のRaspberry Piの電源を切る構成を採用した\cite{IEICE2020}。近年のSPARROWでは、周辺カメラやセンサーをローカルハブに接続し、携帯通信または衛星通信による送信前にエッジ処理を行っている\cite{SPARROW2026}。これは、広域通信の前にセンシングデータと計算処理を集約する先行事例となる。Haritsらは、ESP32センサーノードをRaspberry Pi 4ゲートウェイに接続し、クラウドへの保存前に侵入防止と暗号化を行う養殖監視システムを実装した\cite{Harits2025ECIS}。このシステムは、センサーとクラウドサービスの間に中間処理層を設ける例である。本研究では、撮影専用カメラ、共有エッジサーバー上での軽量な選別、クラウド側での動物の再確認を用いて、ローカル集約を鳥獣被害監視に適用する。
+
+監視は、遠隔操作式のサル捕獲装置\cite{8716170}や動物種に応じた超音波忌避装置\cite{11324419}など、能動的な対策の支援にも利用できる。これらとの連携は、監視ネットワークの将来的な応用として考えられる。
+
+\section{提案システム}
+提案システムは、画像取得、エッジでの選別、クラウドでの再確認を分離する。カメラは推論を行わずに画像を転送し、電池駆動を設計目標とする。文献\cite{Sato2022}の通信集約の考え方と、SPARROWでも用いられるローカルハブ方式\cite{SPARROW2026}を踏まえ、共有エッジサーバーが広域送信前に撮影イベントを選別し、クラウドが通知前に再確認を行う。
+
+\subsection{システム構成}
+提案システムの全体構成を図~\ref{fig:system}に示す。本システムは、以下の3つの主要ノードと、それらを接続するネットワークから構成される。
+\begin{enumerate}
+    \item \textbf{エッジカメラ}: 画像取得とエッジサーバーへの転送。
+    \item \textbf{エッジサーバー}: 画像集約、YOLOv8nによるエッジでの選別、クラウドサーバーへの転送。
+    \item \textbf{クラウドサーバー}: MegaDetector v5aによるクラウドでの再確認、データ保存、利用者への通知。
+    \item \textbf{ネットワーク構成}: カメラとのローカル接続と、クラウドへのLTE上り回線。
+\end{enumerate}
+
+\begin{figure}[tb]
+    \centerline{\includegraphics[width=0.8\linewidth]{../img/system_structure_eng.png}}
+    \caption{提案システムの全体構成。}
+    \label{fig:system}
+\end{figure}
+
+\subsubsection{エッジカメラ}
+エッジカメラは監視区域内の各所に直接配置する。PIRセンサーの反応を受けて画像を撮影し、ローカル通信を介してエッジサーバーに転送する。PIRセンサーは動体検知によるトリガーを提供し、動物の存在はエッジサーバーとクラウドサーバーのAIモデルが判定する。商用電源のない場所での電池駆動を設計目標とする。
+
+試作機にはSeeed Studio XIAO ESP32S3 Senseを使用する。この装置はWi-Fi通信機能とカメラ機能を備えている。また、待機時の消費電力低減を目的としてDeep Sleep機能を使用する。測定で明らかになった試作機の電力面の制約は、第V節で述べる。PIRセンサーは動きに反応して撮影を開始させ、Wi-Fi経由のHTTP通信で画像をエッジサーバーへ送信する。電源には単3形電池8本（6V）を使用し、電源設備のない場所への設置を容易にする。エッジカメラ試作機の外観を図~\ref{fig:camera}に示す。
+
+\begin{figure}[tb]
+    \centerline{\includegraphics[width=0.45\linewidth]{../img/prototype_camera.jpeg}}
+    \caption{エッジカメラの試作機。}
+    \label{fig:camera}
+\end{figure}
+
+\subsubsection{エッジサーバー}
+エッジサーバーは、複数のカメラを共通のLTE上り回線に接続する。YOLOv8nによるエッジ選別を実行し、動物が検出された撮影イベントをクラウド転送の対象として選ぶ。これらの処理を屋外環境で自律的に行うには、小型コンピューターと通信モジュールが太陽光パネルなどの電源で連続動作できる必要がある。
+
+本実装では、小型コンピューターとしてRaspberry Pi 4B、通信モジュールとしてNEC Aterm HT100LNを使用する。エッジでの選別には、COCOデータセットで事前学習されたYOLOv8nを使用する。その検出性能と処理時間は第IV節で評価する。クラウドサーバーへの画像転送にもHTTP通信を使用する。商用電源のない環境でこの構成を連続運用するため、約200Wの太陽光パネルと100Ahの電池を予備的な電源構成として検討している。最終的な容量設計には、電池電圧、使用可能容量、変換損失、処理負荷、設置場所の日射条件の明確化が必要であり、この構成による自律動作は検証されていない。
+
+\subsubsection{クラウドサーバー}
+クラウドサーバーは、エッジサーバーから転送された画像をMegaDetector v5aで再確認する。これにより通知前に動物の存在を再度確認し、誤通知の低減を図る。受信画像と検出結果は、将来の分析やモデルの再学習に備えて保存する。
+
+MegaDetectorは多様な環境のカメラトラップ画像で事前学習されており、本研究では種の識別ではなく、動物の存在の再確認に用いる。
+
+\subsubsection{ネットワーク構成}
+ネットワークは2段階からなる。第1に、カメラはローカルWLANを介して共有エッジサーバーに画像を転送し、個別の携帯回線契約を不要にする。第2に、エッジサーバーは選別したイベントをLTE経由のHTTP通信でクラウドに転送する。NEC Aterm HT100LNは、ローカル接続用の2.4GHz Wi-FiアクセスポイントとLTE上り回線の両方を提供する。この構成では複数のカメラが1つの広域回線を共有する。通信範囲と同時動作については、設置条件ごとの評価が必要である。
+
+\subsection{データ処理フロー}
+提案システムのデータ処理フローを図~\ref{fig:flow}に示す。処理は、カメラでの画像取得、エッジサーバーでの選別、クラウドでの再確認と通知の順に進む。以下に各構成要素の処理フローを述べる。
+
+\begin{figure}[tb]
+    \centerline{\includegraphics[width=\columnwidth]{../データ/システムフロー.png}}
+    \caption{提案システムのデータ処理フロー。}
+    \label{fig:flow}
+\end{figure}
+
+\subsubsection{エッジカメラの処理フロー}
+エッジカメラはDeep Sleepモードで待機し、PIRセンサーを起点として復帰する。復帰後、バーストモードで3枚を連続撮影し、直ちにHTTP通信でエッジサーバーへ送信する。送信完了後、一定時間を経て待機状態に戻り、消費エネルギーを低減する。
+
+\subsubsection{エッジサーバーの処理フロー}
+エッジサーバーはカメラから画像を受信すると、YOLOv8nでエッジ選別を行う。受信した3枚のうち少なくとも1枚で動物に該当するクラスが検出された場合、画像を保存ディレクトリに移動してクラウドサーバーへ転送する。動物が検出されない場合（植生の揺れによる空撮影画像など）は画像を送信せず、画像送信の頻度を削減する。
+
+\subsubsection{クラウドサーバーの処理フロー}
+クラウドサーバーはエッジサーバーから画像を受信すると、MegaDetector v5aによる再確認を行う。動物が検出された場合に限り、画像付きの電子メール通知を送信する。通知の有無にかかわらず、受信したすべての画像と検出結果をクラウドに保存する。
+
+\section{実験結果}
+本節では、試作機を評価するために実施した以下の4つの実験について述べる。
+\begin{enumerate}
+    \item 各ノードの動作時消費電力の測定。
+    \item 屋外見通し環境における通信性能の評価。
+    \item 長野県木曽町で収集したデータセットによるMegaDetectorとの検出一致度の評価。
+    \item システム処理時間の測定。
+\end{enumerate}
+
+\subsection{実験環境とパラメーター}
+試作機の実験で用いた機器構成を表~\ref{tab:components}に示す。検出評価には、試作エッジカメラによる撮影画像とは別に、木曽町で既製品カメラにより過去に収集された画像を使用する。エッジカメラとエッジサーバーの通信試験は、晴天時の屋外見通し環境で実施した。
+
+\begin{table}[tb]
+    \caption{システムの構成機器}
+    \label{tab:components}
+        \begin{center}\footnotesize
+    {\setlength{\tabcolsep}{3pt}
+    \begin{tabular}{|p{0.20\columnwidth}|p{0.34\columnwidth}|p{0.34\columnwidth}|}
+        \hline
+        \textbf{構成要素} & \textbf{機種} & \textbf{備考} \\
+        \hline \hline
+        \multicolumn{3}{|l|}{\textbf{エッジカメラ}} \\
+        \hline
+        本体 & Seeed Studio XIAO ESP32S3 Sense & Wi-Fi・カメラ搭載マイコン \\
+        \hline
+        PIRセンサー & Panasonic PaPIRs & 検知範囲 $\sim$14m \\
+        \hline
+        電源 & 8 $\times$ 単3形電池 & 6V \\
+        \hline \hline
+        \multicolumn{3}{|l|}{\textbf{エッジサーバー}} \\
+        \hline
+        本体 & Raspberry Pi 4B & 4GB RAM \\
+        \hline
+        電源 & 予備構成（概算） & $\sim$200Wパネル、100Ah電池 \\
+        \hline
+        通信モジュール & NEC Aterm HT100LN & LTEルーター \\
+        \hline
+    \end{tabular}
+    }
+    \end{center}
+    \end{table}
+
+\subsection{エッジカメラの消費電力評価}
+本システムは商用電源の利用が難しい農業地域や山間地域での運用を想定しているため、各ノードの消費電力は実用性を左右する重要な指標である。エッジカメラの各動作状態における消費電力を測定した（表~\ref{tab:camera_power}）。電源電圧5.0Vにおいて、エッジカメラノード全体の待機電流は114mA、起動時のピーク電流は946mAであった。
+
+\begin{table}[tb]
+    \caption{エッジカメラの消費電力（5.0V）}
+    \label{tab:camera_power}
+        \begin{center}\footnotesize
+    \scalebox{0.85}{
+    \begin{tabular}{|l|r|r|}
+        \hline
+        \textbf{動作状態} & \textbf{電流（mA）} & \textbf{電力（W）} \\
+        \hline \hline
+        待機 & 114 & 0.57 \\
+        \hline
+        起動（ピーク） & 946 & 4.73 \\
+        \hline
+        Wi-Fi送信 & 250 & 1.25 \\
+        \hline
+    \end{tabular}
+    }
+    \end{center}
+    \end{table}
+
+\subsection{エッジサーバーの消費電力評価}
+同様に、エッジサーバー（Raspberry Pi 4B）の消費電力を測定した。5.0Vにおける待機電流は405$\sim$410mA（約2.05W）であった。LTEルーターの最大消費電力（約6W）を加えると、推定電力は約8Wとなる。これは、Piの待機時の実測値とルーターの最大定格を合算したものであり、推論負荷下でシステム全体を測定した値ではない。
+
+\subsection{WLAN通信性能}
+見通し条件の下で、エッジカメラとサーバー間の距離を変化させ、通信の安定性を評価した。実験結果を表~\ref{tab:comm_perf}に示す。近距離（約1m）ではRSSIは約-30$\sim$-35dBmで安定していた。100mでは約-60$\sim$-65dBmとなり、最大距離の200mでは-77$\sim$-80dBmまで低下した。100mまでは接続確立と画像転送が問題なく完了したが、200m地点に近づくとRSSIが-75dBmを下回り、顕著な遅延と通信の不安定化が生じた。
+
+\begin{table}[tb]
+    \caption{通信性能（見通し環境）}
+    \label{tab:comm_perf}
+        \begin{center}\footnotesize
+    \scalebox{0.85}{
+    \begin{tabular}{|c|c|}
+        \hline
+        \textbf{距離（m）} & \textbf{RSSI (dBm)} \\
+        \hline \hline
+        $\approx$ 1 & -30 $\sim$ -35 \\
+        \hline
+        $\approx$ 100 & -60 $\sim$ -65 \\
+        \hline
+        $\approx$ 200 & -77 $\sim$ -80 \\
+        \hline
+    \end{tabular}
+    }
+    \end{center}
+    \end{table}
+
+\subsection{送信対象となる撮影イベント数の削減}
+\begin{figure*}[t]
+    \centering
+    \begin{minipage}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{../データ/昼間画像_YOLOv8n_T_1.jpg}
+        \par\small (a) 昼間：動物を検出。
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{../データ/夜間画像_YOLOv8n_N_1.jpg}
+        \par\small (b) 夜間：動物を見逃し。
+    \end{minipage}
+    \caption{既製品カメラで撮影された木曽町の評価データセットの画像例。信頼度閾値0.05のYOLOv8nは、(a)の動物を検出するが、(b)の下部の動物を見逃す。これらは画像単位の例である。}
+    \label{fig:day_night_examples}
+\end{figure*}
+
+2025年6月から11月に木曽町で既製品カメラにより収集された画像を用い、YOLOv8nを評価した。データセットには第I節で挙げた想定対象の野生動物が含まれる。評価単位は通常3枚の画像で構成される撮影イベントであり、昼間は1,428イベント（4,284枚）、夜間は268イベント（804枚）である。利用可能な画像の少なくとも1枚で動物を検出した場合、そのモデルはイベントを陽性と判定する。YOLOv8nの信頼度閾値は見逃しを抑えるため0.05とし、MegaDetector v5aは0.25で参照ラベルを生成する（表~\ref{tab:ai_accuracy}）。これらのラベルはモデルにより生成されたものであり、人手で付与した正解ラベルではない。適合率はYOLO陽性イベントのうちMDも陽性とした割合、再現率はMD陽性イベントのうちYOLOも陽性とした割合である。したがって、報告する指標はMegaDetectorとの一致度を表し、独立に検証された動物検出精度を表すものではない。
+
+\begin{table}[tb]
+    \caption{イベント単位のMegaDetectorとの一致度（YOLO：0.05、MD：0.25）}
+    \label{tab:ai_accuracy}
+        \begin{center}\footnotesize
+    \scalebox{0.85}{
+    \begin{tabular}{|c|c|r|r|r|r|}
+        \hline
+        \multicolumn{2}{|c|}{\textbf{}} & \multicolumn{2}{c|}{\textbf{昼間（YOLOv8n）}} & \multicolumn{2}{c|}{\textbf{夜間（YOLOv8n）}} \\
+        \cline{3-6}
+        \multicolumn{2}{|c|}{\textbf{}} & \makebox[1.2cm][c]{\textbf{陽性}} & \makebox[1.2cm][c]{\textbf{陰性}} & \makebox[1.2cm][c]{\textbf{陽性}} & \makebox[1.2cm][c]{\textbf{陰性}} \\
+        \hline \hline
+        \textbf{参照} & \textbf{陽性} & \textbf{195} & 13 & \textbf{104} & 48 \\
+        \cline{2-6}
+        \textbf{(MD)} & \textbf{陰性} & 73 & \textbf{1,147} & 28 & \textbf{88} \\
+        \hline \hline
+        \multicolumn{2}{|c|}{\textbf{適合率}} & \multicolumn{2}{c|}{72.8\%} & \multicolumn{2}{c|}{78.8\%} \\
+        \hline
+        \multicolumn{2}{|c|}{\textbf{再現率}} & \multicolumn{2}{c|}{93.8\%} & \multicolumn{2}{c|}{68.4\%} \\
+        \hline
+    \end{tabular}
+    }
+    \end{center}
+    \end{table}
+
+MegaDetectorを参照とした昼間の再現率と適合率は、それぞれ93.8\%と72.8\%であり、夜間はそれぞれ68.4\%と78.8\%であった。
+評価画像における昼間の検出例と夜間の見逃し例を図~\ref{fig:day_night_examples}に示す。
+
+次に、撮影イベント単位の送信削減率を表~\ref{tab:comm_reduction}に示す。これは、YOLOv8nが動物を検出しないために転送対象に選ばれないイベントの割合である。MegaDetectorでは陽性であるがYOLOv8nでは陰性となるイベントも含む。式~\ref{eq:reduction}において、$N_{\mathrm{total}}$は全撮影イベント数、$N_{\mathrm{selected}}$は送信対象に選ばれたイベント数、$R$は百分率で表した削減率である。この式は、個々の画像や送信バイト数ではなくイベントを数える。
+
+\begin{equation}
+    R = \left( 1 - \frac{N_{\mathrm{selected}}}{N_{\mathrm{total}}} \right) \times 100 \label{eq:reduction}
+\end{equation}
+
+\begin{table}[tb]
+    \caption{昼夜別の送信削減（イベント単位）}
+    \label{tab:comm_reduction}
+        \begin{center}\footnotesize
+    \scalebox{0.85}{
+    \begin{tabular}{|l|r|r|}
+        \hline
+        \textbf{項目} & \textbf{昼間} & \textbf{夜間} \\
+        \hline \hline
+        全イベント数 & 1,428 & 268 \\
+        \hline
+        送信対象イベント数 & 268 & 132 \\
+        \hline
+        削減率（\%） & 81.2 & 50.7 \\
+        \hline
+    \end{tabular}
+    }
+    \end{center}
+    \end{table}
+
+イベント単位の送信削減率は、昼間81.2\%、夜間50.7\%であった。
+
+\subsection{システム全体の処理時間}
+RSSIが約-35dBmの安定した通信環境において、PIRによる動体検知から電子メール通知処理完了までのシステム処理時間を測定した。PIRの反応からエッジサーバーでの送信処理完了までのエッジ側処理時間は約33秒であり、その内訳はカメラ処理が約20秒、エッジサーバー処理が約13秒であった。画像受信から電子メール通知処理完了までのクラウド側処理には約11秒を要した。PIRの反応を起点とする総処理時間は約44秒であった。
+
+\section{考察}
+
+実験では、昼間81.2\%、夜間50.7\%のイベント単位の送信削減を達成した。この削減には見逃しも含まれ、YOLOv8nは昼間のMD陽性208イベントのうち13イベント、夜間のMD陽性152イベントのうち48イベントを転送対象から除外した。エッジで除外されたイベントをクラウドでの再確認によって回復することはできない。夜間の再現率は68.4\%であった。図~\ref{fig:day_night_examples}(b)では、動物の一部が植生に隠れており、周囲とのコントラストも低い。これらの条件や軽量モデルの限界が見逃しに関与する可能性があるが、それぞれの影響は切り分けられていない。夜間のカメラ画像を用いた転移学習や、別の軽量モデルとの比較では、再現率と送信削減の両方を評価する必要がある。MegaDetectorとの一致度を超えて検出精度を確立するには、独立した人手によるアノテーションが必要である。
+
+消費電力も設置・運用上の制約となる。測定したノード全体の待機電力0.57Wでは、35時間の待機だけでもカメラへの供給エネルギーが約20Wh必要となる。これは必要エネルギーであり、実測した電池寿命ではない。撮影、送信、変換損失、電池の使用可能容量も考慮する必要がある。改善候補には、非動作時のSDカードやカメラなどの周辺機器への給電停止、撮影・通信の動作時間短縮がある。待機消費電力の発生源を特定するには、構成部品ごとの測定が必要である。SPARROWは、予定された時間帯の上り回線動作とイベントを起点とする通信を使用している\cite{SPARROW2026}。本システムでも同様に通信を間欠動作させる方式について、通知遅延への影響とともに評価する必要がある。
+
+現時点の結果からは、安定した電源とLTE接続を持つエッジサーバーに対してカメラが約100mの見通しWLAN経路を確保でき、PIRの反応から電子メール通知処理完了までの約44秒を許容できる場所への設置を検討できる。晴天時の見通し通信試験は、密な植生、遮蔽物のある地形、悪天候における性能を保証するものではない。200m付近では通信が不安定になったため、より長い距離では中継器や別の通信手段を評価する必要がある。無人で長期間使用するには、夜間再現率と電池持続時間の改善が必要である。長期の野外運用と複数カメラの同時動作性能については、今後の評価が必要である。
+
+\section{結論}
+本論文では、鳥獣被害対策のためのエッジ・クラウド監視システムを提示する。本システムは、エッジカメラ、エッジサーバー、クラウドサーバーの3層構成を採用する。これにより、画像取得、選別、通知を3層に分離する。ローカルWLANを介して複数のカメラを共通のLTE上り回線に接続し、個別の携帯回線契約を不要にする。試作機では、YOLOv8nによるエッジでの選別と、MegaDetector v5aによるクラウドでの再確認を組み合わせた。昼間81.2\%、夜間50.7\%のイベント単位の送信削減を確認し、MegaDetectorを参照とする再現率はそれぞれ93.8\%と68.4\%であった。夜間検出と消費電力は、引き続き主要な制約である。
+
+今後は、人手によるアノテーションに基づく評価、夜間画像による転移学習、周辺機器の電源制御を優先する。撮影・転送・スリープの一連のサイクルと電池持続時間を測定した後、遮蔽物のある通信経路、複数カメラの同時動作、長期野外運用を評価する。モデルと通信方式の変更は、再現率、送信削減、通知遅延の観点から評価する。
+
+\section*{謝辞}
+
+本研究開発は、総務省（MIC）のFORWARD事業における助成番号\#JPMI250420001（研究代表者：Lin Shan）の支援を受けて実施した。
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs_english}
+
+\end{document}

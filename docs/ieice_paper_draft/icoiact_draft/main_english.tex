@@ -1,4 +1,4 @@
-\documentclass[conference]{IEEEtran}
+\documentclass[conference,a4paper]{IEEEtran}
 \IEEEoverridecommandlockouts
 % The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
 
@@ -51,7 +51,7 @@ shanlin@shinshu-u.ac.jp}
 \maketitle
 
 \begin{abstract}
-Wildlife damage to agricultural crops is a serious issue in rural and mountainous areas of Japan, where continuous monitoring is required under limited communication infrastructure and cost constraints. This paper presents a communication-efficient edge--cloud monitoring system using multiple trail cameras for wildlife damage control. The proposed system consists of three layers: edge cameras, an edge server, and a cloud server. Multiple cameras are connected to the edge server through a local area network, allowing multiple cameras to share a single cellular connection. To reduce the number of images forwarded to the cloud, the system employs a two-stage animal detection process. A lightweight AI model, YOLOv8n, is deployed on the edge server to filter out empty shots caused by environmental factors such as wind and vegetation movement, while MegaDetector v5a performs cloud verification before alerts are issued. Edge filtering reduced the number of capture events selected for transmission by 81.2\% during daytime and 50.7\% at night. Recall relative to MegaDetector reference labels was 93.8\% and 68.4\%, respectively, indicating a need to improve nighttime detection.
+Wildlife damage to agricultural crops is a serious issue in rural and mountainous areas of Japan, where continuous monitoring is needed despite limited communication infrastructure and budget constraints. This paper presents a communication-efficient edge--cloud monitoring system using multiple trail cameras for wildlife damage control. The proposed system consists of three layers: edge cameras, an edge server, and a cloud server. Multiple cameras are connected to the edge server through a local area network, allowing multiple cameras to share a single cellular connection. To reduce the number of images forwarded to the cloud, the system employs a two-stage animal detection process. A lightweight AI model, YOLOv8n, is deployed on the edge server to filter out empty shots caused by environmental factors such as wind and vegetation movement, while MegaDetector v5a performs cloud verification before alerts are issued. Edge filtering reduced the number of capture events selected for transmission by 81.2\% during daytime and 50.7\% at night. Recall relative to MegaDetector reference labels was 93.8\% and 68.4\%, respectively, indicating a need to improve nighttime detection.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -60,10 +60,9 @@ Wildlife Monitoring, Edge-Cloud Architecture, Edge AI, Object Detection, Interne
 
 \section{Introduction}
 Wildlife damage is a severe problem in Japan, with crop damage reaching 18.8 billion yen in FY2024; thus, wildlife control is an urgent issue \cite{maff}.
-
 Effective countermeasures require information on when and where animals are present, together with timely alerts. Conventionally, wildlife monitoring for this purpose has relied on automatic trail cameras equipped with passive infrared (PIR) sensors \cite{Tabak2019,Beery2019,rs18030502}. These devices record images on SD cards for later manual collection. IoT-based monitoring systems with remote notifications and satellite-connected camera traps have been developed to provide timely information \cite{Whytock2023,Patkar2025,9345858}.
 
-However, large-scale deployment of communication-based cameras faces cost and efficiency challenges. First, false triggers can produce "empty shots" containing no animals \cite{Beery2019}. This increases communication traffic and requires manual image sorting. Second, individual LTE contracts and expensive camera units inflate initial and operational costs. Furthermore, existing edge AI cameras consume significant power, requiring bulky solar panels or high-capacity batteries for off-grid operation \cite{Sato2022}. These factors restrict installation locations and act as major barriers for farmers and local governments.
+However, large-scale deployment of communication-based cameras faces cost and efficiency challenges. First, false triggers can produce ``empty shots'' containing no animals \cite{Beery2019}. This increases communication traffic and requires manual image sorting. Second, individual LTE contracts and expensive camera units inflate initial and operational costs. Furthermore, existing edge AI cameras consume significant power, requiring bulky solar panels or high-capacity batteries for off-grid operation \cite{Sato2022}. These factors restrict installation locations and act as major barriers for farmers and local governments.
 
 To address these challenges, approaches such as deep learning for accurate animal detection \cite{10394750,10126065}, empty shot elimination \cite{Tabak2019,Beery2019,VELASCOMONTERO2024102815}, and edge-device power saving \cite{IEICE2020,Sato2022,VELASCOMONTERO2024102815} have been explored. Building on these approaches, we investigate how to distribute image acquisition, filtering, and notification across a shared monitoring network.
 
@@ -100,7 +99,7 @@ The overall configuration of the proposed system is shown in Fig.~\ref{fig:syste
 \subsubsection{Edge Camera}
 Edge cameras are deployed directly throughout the monitoring area. They capture images when triggered by a PIR sensor and transfer them to the edge server via local communication. The PIR sensor provides a motion trigger; animal presence is determined by AI models at the edge and cloud servers. Battery-powered operation in locations without commercial power is a design goal.
 
-The prototype uses the Seeed Studio XIAO ESP32S3 Sense. This device provides Wi-Fi communication and camera functions. Furthermore, its Deep Sleep function is used with the aim of reducing standby consumption; the measured power limitations of the prototype are discussed in Section V. A PIR sensor triggers image capture in response to motion, and HTTP communication via Wi-Fi is used to transmit images to the edge server. It uses eight AA batteries (6V) as a power source, facilitating installation in locations without power infrastructure. Fig.~\ref{fig:camera} shows an overview of the edge camera prototype.
+The prototype uses the Seeed Studio XIAO ESP32S3 Sense. This device provides Wi-Fi communication and camera functions. Furthermore, its Deep Sleep function is used with the aim of reducing standby consumption; the measured power limitations of the prototype are discussed in Section V. A PIR sensor triggers image capture in response to motion, and HTTP communication via Wi-Fi is used to transmit images to the edge server. It uses eight AA batteries (6\,V) as a power source, facilitating installation in locations without power infrastructure. Fig.~\ref{fig:camera} shows an overview of the edge camera prototype.
 
 \begin{figure}[tb]
     \centerline{\includegraphics[width=0.45\linewidth]{../img/prototype_camera.jpeg}}
@@ -111,7 +110,7 @@ The prototype uses the Seeed Studio XIAO ESP32S3 Sense. This device provides Wi-
 \subsubsection{Edge Server}
 The edge server connects multiple cameras to a shared LTE uplink. It performs edge filtering with YOLOv8n to select capture events with animal detections for cloud transfer. To perform these processes autonomously in outdoor environments, the small computer and communication module must be capable of continuous operation using solar panels or similar power sources.
 
-In our implementation, a Raspberry Pi 4B is used as the small computer, and an NEC Aterm HT100LN is used as the communication module. Edge filtering uses YOLOv8n pre-trained on the COCO dataset. Its detection performance and processing time are evaluated in Section IV. HTTP communication is also used for transferring images to the cloud server. To operate this configuration continuously in an environment without commercial power, an approximately 200W solar panel and a 100Ah battery are considered as a preliminary power configuration. Final sizing requires the battery voltage, usable capacity, conversion losses, workload, and site-specific solar availability to be specified; autonomous operation with this configuration has not been validated.
+In our implementation, a Raspberry Pi 4B is used as the small computer, and an NEC Aterm HT100LN is used as the communication module. Edge filtering uses YOLOv8n pre-trained on the COCO dataset. Its detection performance and processing time are evaluated in Section IV. HTTP communication is also used for transferring images to the cloud server. To operate this configuration continuously in an environment without commercial power, an approximately 200\,W solar panel and a 100\,Ah battery are considered as a preliminary power configuration. Final sizing requires the battery voltage, usable capacity, conversion losses, workload, and site-specific solar availability to be specified; autonomous operation with this configuration has not been validated.
 
 \subsubsection{Cloud Server}
 The cloud server verifies images forwarded by the edge server using MegaDetector v5a. This provides a second check for animal presence before notification, with the aim of reducing false alerts. Received images and detection results are stored for future analysis or model retraining.
@@ -119,7 +118,7 @@ The cloud server verifies images forwarded by the edge server using MegaDetector
 MegaDetector is pre-trained on camera-trap images from diverse environments and is used here for animal-presence verification rather than species identification.
 
 \subsubsection{Network Configuration}
-The network has two stages. First, cameras transfer images through a local WLAN to the shared edge server, eliminating the need for individual cellular contracts. Second, the edge server forwards selected events to the cloud via HTTP over LTE. The NEC Aterm HT100LN provides both the 2.4GHz Wi-Fi access point for local connectivity and the LTE uplink. This arrangement shares one wide-area connection among cameras; coverage and concurrent operation require deployment-specific evaluation.
+The network has two stages. First, cameras transfer images through a local WLAN to the shared edge server, eliminating the need for individual cellular contracts. Second, the edge server forwards selected events to the cloud via HTTP over LTE. The NEC Aterm HT100LN provides both the 2.4\,GHz Wi-Fi access point for local connectivity and the LTE uplink. This arrangement shares one wide-area connection among cameras; coverage and concurrent operation require deployment-specific evaluation.
 
 \subsection{Data Processing Flow}
 The data processing flow of the proposed system is shown in Fig.~\ref{fig:flow}. Processing proceeds from image acquisition at the camera to edge filtering at the edge server, followed by cloud verification and notification. The processing flow of each component is described below.
@@ -131,7 +130,7 @@ The data processing flow of the proposed system is shown in Fig.~\ref{fig:flow}.
 \end{figure}
 
 \subsubsection{Edge Camera Processing Flow}
-The edge camera maintains a standby state using Deep Sleep mode and wakes when triggered by the PIR sensor. After waking up, it captures three consecutive images in burst mode and immediately transmits them to the edge server via HTTP communication. After transmission is complete, the edge camera returns to the standby state after a certain interval, to reduce energy consumption.
+The edge camera maintains a standby state using Deep Sleep mode and wakes when triggered by the PIR sensor. After waking up, it captures three consecutive images in burst mode and immediately transmits them to the edge server via HTTP communication. After transmission, the edge camera waits for a certain interval before returning to standby to reduce energy consumption.
 
 \subsubsection{Edge Server Processing Flow}
 Upon receiving images from a camera, the edge server runs YOLOv8n for edge filtering. If a class corresponding to an animal is detected in at least one of the three received images, the images are moved to a storage directory and transferred to the cloud server. If no animal is detected (e.g., empty shots due to swaying vegetation), the images are not transmitted, reducing the frequency of image transmissions.
@@ -164,15 +163,15 @@ The equipment configuration used for the prototype experiments is shown in Table
         \hline
         Main Unit & Seeed Studio XIAO ESP32S3 Sense & Microcontroller with Wi-Fi/Camera \\
         \hline
-        PIR Sensor & Panasonic PaPIRs & Detection range $\sim$14m \\
+        PIR Sensor & Panasonic PaPIRs & Detection range $\sim$14\,m \\
         \hline
-        Power Supply & 8 $\times$ AA batteries & 6V \\
+        Power Supply & 8 $\times$ AA batteries & 6\,V \\
         \hline \hline
         \multicolumn{3}{|l|}{\textbf{Edge Server}} \\
         \hline
-        Main Unit & Raspberry Pi 4B & 4GB RAM \\
+        Main Unit & Raspberry Pi 4B & 4\,GB RAM \\
         \hline
-        Power Supply & Preliminary (Est.) & $\sim$200W panel, 100Ah battery \\
+        Power Supply & Preliminary (Est.) & $\sim$200\,W panel, 100\,Ah battery \\
         \hline
         Comms Module & NEC Aterm HT100LN & LTE router \\
         \hline
@@ -182,10 +181,10 @@ The equipment configuration used for the prototype experiments is shown in Table
     \end{table}
 
 \subsection{Power Consumption Evaluation of Edge Camera}
-Because this system assumes operation in agricultural and mountainous areas where commercial power is difficult to access, the power consumption of each node is a critical indicator determining practicality. We measured the power consumption of the edge camera in each operating state (Table \ref{tab:camera_power}). At a power supply voltage of 5.0V, the standby current of the entire edge camera node was 114mA, and the peak startup current was 946mA.
+Because this system assumes operation in agricultural and mountainous areas where commercial power is difficult to access, the power consumption of each node is a critical indicator determining practicality. We measured the power consumption of the edge camera in each operating state (Table \ref{tab:camera_power}). At a power supply voltage of 5.0\,V, the standby current of the entire edge camera node was 114\,mA, and the peak startup current was 946\,mA.
 
 \begin{table}[tb]
-    \caption{Power Consumption of Edge Camera (5.0V)}
+    \caption{Power Consumption of Edge Camera (5.0\,V)}
     \label{tab:camera_power}
         \begin{center}\footnotesize
     \scalebox{0.85}{
@@ -205,10 +204,10 @@ Because this system assumes operation in agricultural and mountainous areas wher
     \end{table}
 
 \subsection{Power Consumption Evaluation of Edge Server}
-We similarly measured the power consumption of the edge server (Raspberry Pi 4B). At 5.0V, the idle current was 405$\sim$410mA (approx. 2.05W). Adding the maximum power consumption of the LTE router (approx. 6W), the resulting power estimate is approximately 8W. This combines the measured Pi idle consumption with the router maximum rating, rather than measuring the combined system under inference load.
+We similarly measured the power consumption of the edge server (Raspberry Pi 4B). At 5.0\,V, the idle current was 405--410\,mA (approx. 2.05\,W). Adding the LTE router's maximum power consumption (approx. 6\,W) gives an estimated total of approximately 8\,W. This estimate combines the measured Pi idle consumption with the router's maximum rating; it is not a measurement of the combined system under inference load.
 
 \subsection{WLAN Communication Performance}
-Under line-of-sight conditions, we evaluated communication stability while varying the distance between the edge camera and the server. Table \ref{tab:comm_perf} shows the experimental results. At close range (approx. 1m), RSSI remained stable at around -30$\sim$-35dBm. At a distance of 100m, RSSI was around -60$\sim$-65dBm, and it dropped to -77$\sim$-80dBm at the maximum distance of 200m. While connection establishment and image transfer were successfully completed without problems up to 100m, approaching the 200m point caused RSSI to fall below -75dBm, resulting in noticeable latency and communication instability.
+Under line-of-sight conditions, we evaluated communication stability while varying the distance between the edge camera and the server. Table \ref{tab:comm_perf} shows the experimental results. At close range (approx. 1\,m), RSSI remained stable at around $-35$ to $-30$\,dBm. At a distance of 100\,m, RSSI was around $-65$ to $-60$\,dBm, and it dropped to $-80$ to $-77$\,dBm at the maximum distance of 200\,m. While connection establishment and image transfer were successfully completed without problems up to 100\,m, approaching the 200\,m point caused RSSI to fall below $-75$\,dBm, resulting in noticeable latency and communication instability.
 
 \begin{table}[tb]
     \caption{Communication Performance (Line-of-Sight Environment)}
@@ -219,11 +218,11 @@ Under line-of-sight conditions, we evaluated communication stability while varyi
         \hline
         \textbf{Distance (m)} & \textbf{RSSI (dBm)} \\
         \hline \hline
-        $\approx$ 1 & -30 $\sim$ -35 \\
+        $\approx$ 1 & $-35$ to $-30$ \\
         \hline
-        $\approx$ 100 & -60 $\sim$ -65 \\
+        $\approx$ 100 & $-65$ to $-60$ \\
         \hline
-        $\approx$ 200 & -77 $\sim$ -80 \\
+        $\approx$ 200 & $-80$ to $-77$ \\
         \hline
     \end{tabular}
     }
@@ -235,15 +234,15 @@ Under line-of-sight conditions, we evaluated communication stability while varyi
     \centering
     \begin{minipage}[t]{0.48\textwidth}
         \centering
-        \includegraphics[width=\linewidth]{../データ/昼間画像_YOLOv8n_T_1.jpg}
+        \includegraphics[width=0.92\linewidth]{../データ/昼間画像_YOLOv8n_T_1.jpg}
         \par\small (a) Daytime: animal detected.
     \end{minipage}\hfill
     \begin{minipage}[t]{0.48\textwidth}
         \centering
-        \includegraphics[width=\linewidth]{../データ/夜間画像_YOLOv8n_N_1.jpg}
+        \includegraphics[width=0.92\linewidth]{../データ/夜間画像_YOLOv8n_N_1.jpg}
         \par\small (b) Nighttime: animal missed.
     \end{minipage}
-    \caption{Example images from the Kiso Town evaluation dataset, captured by commercial cameras. At a confidence threshold of 0.05, YOLOv8n detects the animal in (a) but misses the animal in the lower part of (b). These are image-level examples.}
+    \caption{Example images from the Kiso Town evaluation dataset, captured by commercial cameras. At a confidence threshold of 0.05, YOLOv8n detects the animal in (a) but misses the animal in the lower part of (b).}
     \label{fig:day_night_examples}
 \end{figure*}
 
@@ -305,20 +304,20 @@ Next, Table \ref{tab:comm_reduction} shows the transmission reduction rate on a 
 The event-based transmission reduction rates were 81.2\% during daytime and 50.7\% at night.
 
 \subsection{Total System Processing Time}
-We measured system processing time from PIR-triggered motion sensing to completion of email notification processing in a stable communication environment with an RSSI of around -35dBm. The edge-side processing time, from the PIR trigger to completion of transmission processing at the edge server, was approximately 33 seconds: approximately 20 seconds for camera processing and 13 seconds for edge server processing. Cloud-side processing, from image reception to completion of email notification processing, required approximately 11 seconds. The total processing time from the PIR trigger was approximately 44 seconds.
+We measured system processing time from PIR-triggered motion sensing to completion of email notification processing in a stable communication environment with an RSSI of around $-35$\,dBm. The edge-side processing time, from the PIR trigger to completion of transmission processing at the edge server, was approximately 33 seconds: approximately 20 seconds for camera processing and 13 seconds for edge server processing. Cloud-side processing, from image reception to completion of email notification processing, required approximately 11 seconds. The total processing time from the PIR trigger was approximately 44 seconds.
 
 \section{Discussion}
 
-In the experiment, event-based transmission reductions of 81.2\% during the daytime and 50.7\% at night were achieved. These reductions include missed detections: YOLOv8n rejected 13 of 208 MD-positive daytime events and 48 of 152 MD-positive nighttime events. Cloud verification cannot recover events discarded at the edge. Nighttime recall was 68.4\%. In Fig.~\ref{fig:day_night_examples}(b), the animal is partly obscured by vegetation and has limited contrast with its surroundings. These conditions and the limitations of the lightweight model may contribute to missed detections, but their individual effects have not been isolated. Transfer learning using nighttime camera images and comparison with alternative lightweight models should evaluate both recall and transmission reduction. Independent human annotations are needed to establish detection accuracy beyond agreement with MegaDetector.
+In the experiment, event-based transmission reductions of 81.2\% during the daytime and 50.7\% at night were achieved. These reductions include events rejected by YOLOv8n despite being labeled positive by MegaDetector (MD): 13 of 208 daytime events and 48 of 152 nighttime events. Relative to MD reference labels, the miss rates were approximately 6.3\% and 31.6\%, respectively, and nighttime recall was 68.4\%. These values measure agreement with MD, not accuracy against human-annotated ground truth. Although the daytime miss rate was lower, neither transmission reduction alone nor agreement with MD establishes reliable alerting. Rejecting nearly one-third of MD-positive nighttime events is a substantial limitation because cloud verification cannot recover events discarded at the edge. In Fig.~\ref{fig:day_night_examples}(b), the animal is in the lower part of the image, partly obscured by vegetation and with limited contrast against its surroundings. These conditions and the limitations of the lightweight model may contribute to missed detections; isolating their individual effects is a task for future work. Evaluations of transfer learning using nighttime images and alternative lightweight models should consider both recall and transmission reduction. Independent human annotations are needed to establish detection accuracy beyond agreement with MD. Nighttime detection performance requires improvement before unattended long-term use.
 
-Power consumption also limits deployment. At the measured whole-node standby power of 0.57W, 35 hours of standby alone requires approximately 20Wh delivered to the camera. This is an energy requirement, not a measured battery lifetime; capture, transmission, conversion losses, and usable battery capacity must also be considered. Potential improvements include switching off peripherals such as the SD card and camera when inactive and shortening active capture and communication periods. Component-level measurements are needed to identify the sources of standby consumption. SPARROW uses scheduled uplink operation and event-triggered communication \cite{SPARROW2026}; a similar duty-cycling strategy warrants evaluation here alongside its effect on notification latency.
+Power consumption also limits deployment. At the measured whole-node standby power of 0.57\,W, standby operation alone requires approximately 13.7\,Wh per 24 hours (0.57\,W $\times$ 24\,h) delivered to the camera. This estimate excludes capture and transmission; conversion losses and usable battery capacity must also be considered when sizing the battery. Potential improvements include switching off peripherals such as the SD card and camera when inactive and shortening active capture and communication periods. Component-level measurements are needed to identify the sources of standby consumption. Battery endurance must be evaluated and improved to support unattended long-term use.
 
-The current results support considering deployments where cameras have clear WLAN paths of approximately 100m to an edge server with reliable power and LTE coverage, and where approximately 44 seconds from the PIR trigger to completion of email notification processing is acceptable. The sunny, line-of-sight communication test does not establish performance in dense vegetation, obstructed terrain, or adverse weather. Communication became unstable near 200m; repeaters or alternative links should be evaluated for longer distances. Nighttime recall and battery endurance require improvement before unattended long-term use. Long-term field operation and concurrent multi-camera performance remain to be evaluated.
+The current results support considering deployments where cameras have clear WLAN paths of approximately 100\,m to an edge server with reliable power and LTE coverage. The sunny, line-of-sight communication test does not establish performance in dense vegetation, obstructed terrain, or adverse weather. Communication became unstable near 200\,m; repeaters or alternative links should be evaluated for longer distances. Long-term field operation and concurrent multi-camera performance remain to be evaluated under these deployment conditions.
 
 \section{Conclusion}
-This paper presents an edge--cloud monitoring system for wildlife damage control. It uses a three-layer structure: edge cameras, an edge server, and a cloud server. This separates image acquisition, filtering, and notification across the three layers. The architecture connects multiple cameras to a shared LTE uplink through a local WLAN, eliminating the need for individual cellular contracts. The prototype combines edge filtering with YOLOv8n and cloud verification with MegaDetector v5a. We confirmed event-based transmission reductions of 81.2\% during the daytime and 50.7\% at night, with recall relative to MegaDetector of 93.8\% and 68.4\%, respectively. Nighttime detection and power consumption remain key limitations.
+This paper presents an edge--cloud monitoring system for wildlife damage control. The system adopts a three-layer architecture consisting of edge cameras, an edge server, and a cloud server, distributing image acquisition, filtering, and notification across these three layers. Multiple cameras share an LTE uplink, with YOLOv8n filtering images at the edge server and MegaDetector v5a verifying animal presence in the cloud before notification. For Kiso Town images from commercial cameras, YOLOv8n filtering at the edge excluded 81.2\% of all daytime capture events and 50.7\% of all nighttime capture events from edge-to-cloud transmission. Recall relative to MegaDetector was 93.8\% and 68.4\%, respectively. Camera-to-edge WLAN connection and image transfer succeeded at distances up to 100\,m under line-of-sight conditions. Separately, at an RSSI of approximately $-35$\,dBm, the time from the PIR trigger to completion of email notification processing was approximately 44 seconds. Nighttime detection and power consumption remain key limitations.
 
-Future work will prioritize human-annotated evaluation, nighttime transfer learning, and peripheral power control. We will measure complete capture--transfer--sleep cycles and battery endurance, then evaluate obstructed links, concurrent cameras, and long-term field operation. Model and communication changes will be assessed against recall, transmission reduction, and notification latency.
+Future work will evaluate missed detections and false alerts across the complete pipeline using human-annotated data. Nighttime transfer learning and threshold adjustment will be assessed against recall and transmission reduction. We will improve peripheral power control and measure battery endurance under varying capture frequencies and communication retries. Long-term field trials will assess how obstructed links and simultaneous multi-camera capture affect transmission success and notification latency.
 
 \section*{Acknowledgment}
 

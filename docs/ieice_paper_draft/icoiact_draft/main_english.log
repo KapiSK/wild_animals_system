@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.28 (TeX Live 2025) (preloaded format=pdflatex 2026.2.17)  22 OCT 2026 14:30
+This is pdfTeX, Version 3.141592653-2.6-1.40.28 (TeX Live 2025) (preloaded format=pdflatex 2026.2.17)  30 OCT 2026 12:18
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -22,7 +22,7 @@ LaTeX Font Info:    Trying to load font information for OT1+ptm on input line 5
 (c:/texlive/2025/texmf-dist/tex/latex/psnfss/ot1ptm.fd
 File: ot1ptm.fd 2001/06/04 font definitions for OT1/ptm.
 )
--- Using 8.5in x 11in (letter) paper.
+-- Using 210mm x 297mm (a4) paper.
 -- Using PDF output.
 \@IEEEnormalsizeunitybaselineskip=\dimen151
 -- This is a 10 point document.
@@ -303,39 +303,44 @@ e
 <../img/system_structure_eng.png, id=10, 500.62032pt x 340.27126pt>
 File: ../img/system_structure_eng.png Graphic file (type png)
 <use ../img/system_structure_eng.png>
-Package pdftex.def Info: ../img/system_structure_eng.png  used on input line 95
+Package pdftex.def Info: ../img/system_structure_eng.png  used on input line 94
 .
 (pdftex.def)             Requested size: 201.60077pt x 137.03027pt.
 <../img/prototype_camera.jpeg, id=12, 3035.34pt x 2867.71375pt>
 File: ../img/prototype_camera.jpeg Graphic file (type jpg)
 <use ../img/prototype_camera.jpeg>
-Package pdftex.def Info: ../img/prototype_camera.jpeg  used on input line 106.
+Package pdftex.def Info: ../img/prototype_camera.jpeg  used on input line 105.
 (pdftex.def)             Requested size: 113.39923pt x 107.11893pt.
  [2 <../img/system_structure_eng.png>]
 <../データ/システムフロー.png, id=17, 1421.31pt x 1114.1625pt>
 File: ../データ/システムフロー.png Graphic file (type png)
 <use ../データ/システムフロー.png>
 Package pdftex.def Info: ../データ/システムフロー.png  used on input 
-line 128.
+line 127.
 (pdftex.def)             Requested size: 252.0pt x 197.53146pt.
-LaTeX Font Info:    Trying to load font information for U+msa on input line 159
+LaTeX Font Info:    Trying to load font information for U+msa on input line 158
 .
 
 (c:/texlive/2025/texmf-dist/tex/latex/amsfonts/umsa.fd
 File: umsa.fd 2013/01/14 v3.01 AMS symbols A
 )
-LaTeX Font Info:    Trying to load font information for U+msb on input line 159
+LaTeX Font Info:    Trying to load font information for U+msb on input line 158
 .
 
 (c:/texlive/2025/texmf-dist/tex/latex/amsfonts/umsb.fd
 File: umsb.fd 2013/01/14 v3.01 AMS symbols B
 )
-Underfull \hbox (badness 10000) in paragraph at lines 165--165
+Underfull \hbox (badness 10000) in paragraph at lines 164--164
 []\OT1/ptm/m/n/8 Seeed Stu-dio XIAO
  []
 
 
-Underfull \hbox (badness 6910) in paragraph at lines 177--177
+Underfull \hbox (badness 7558) in paragraph at lines 174--175
+[]$\OMS/cmsy/m/n/8 ^^X$\OT1/ptm/m/n/8 200W panel, 100Ah
+ []
+
+
+Underfull \hbox (badness 6910) in paragraph at lines 176--176
 []\OT1/ptm/m/n/8 Comms Mod-
  []
 
@@ -344,14 +349,14 @@ Underfull \hbox (badness 6910) in paragraph at lines 177--177
 File: ../データ/昼間画像_YOLOv8n_T_1.jpg Graphic file (type jpg)
 <use ../データ/昼間画像_YOLOv8n_T_1.jpg>
 Package pdftex.def Info: ../データ/昼間画像_YOLOv8n_T_1.jpg  used on inp
-ut line 238.
-(pdftex.def)             Requested size: 247.6778pt x 177.29057pt.
+ut line 237.
+(pdftex.def)             Requested size: 227.86311pt x 163.09453pt.
 <../データ/夜間画像_YOLOv8n_N_1.jpg, id=23, 2055.68pt x 1471.4975pt>
 File: ../データ/夜間画像_YOLOv8n_N_1.jpg Graphic file (type jpg)
 <use ../データ/夜間画像_YOLOv8n_N_1.jpg>
 Package pdftex.def Info: ../データ/夜間画像_YOLOv8n_N_1.jpg  used on inp
-ut line 243.
-(pdftex.def)             Requested size: 247.6778pt x 177.29059pt.
+ut line 242.
+(pdftex.def)             Requested size: 227.86311pt x 163.10014pt.
 
 [4] [5 <../データ/昼間画像_YOLOv8n_T_1.jpg> <../データ/夜間画像_Y
 OLOv8n_N_1.jpg>] (./main_english.bbl)
@@ -375,7 +380,7 @@ L3 programming layer <2026-01-19>
 Here is how much of TeX's memory you used:
  4178 strings out of 469471
  65563 string characters out of 5469204
- 498918 words of memory out of 5000000
+ 498881 words of memory out of 5000000
  32802 multiletter control sequences out of 15000+600000
  668546 words of font info for 115 fonts, out of 8000000 for 9000
  36 hyphenation exceptions out of 8191
@@ -384,15 +389,16 @@ Here is how much of TeX's memory you used:
 live/2025/texmf-dist/fonts/type1/public/amsfonts/cm/cmmi10.pfb><c:/texlive/2025
 /texmf-dist/fonts/type1/public/amsfonts/cm/cmr10.pfb><c:/texlive/2025/texmf-dis
 t/fonts/type1/public/amsfonts/cm/cmr7.pfb><c:/texlive/2025/texmf-dist/fonts/typ
-e1/public/amsfonts/cm/cmsy10.pfb><c:/texlive/2025/texmf-dist/fonts/type1/public
-/amsfonts/cm/cmsy8.pfb><c:/texlive/2025/texmf-dist/fonts/type1/urw/times/utmb8a
-.pfb><c:/texlive/2025/texmf-dist/fonts/type1/urw/times/utmbi8a.pfb><c:/texlive/
-2025/texmf-dist/fonts/type1/urw/times/utmr8a.pfb><c:/texlive/2025/texmf-dist/fo
-nts/type1/urw/times/utmri8a.pfb>
-Output written on main_english.pdf (6 pages, 3499485 bytes).
+e1/public/amsfonts/cm/cmr8.pfb><c:/texlive/2025/texmf-dist/fonts/type1/public/a
+msfonts/cm/cmsy10.pfb><c:/texlive/2025/texmf-dist/fonts/type1/public/amsfonts/c
+m/cmsy8.pfb><c:/texlive/2025/texmf-dist/fonts/type1/urw/times/utmb8a.pfb><c:/te
+xlive/2025/texmf-dist/fonts/type1/urw/times/utmbi8a.pfb><c:/texlive/2025/texmf-
+dist/fonts/type1/urw/times/utmr8a.pfb><c:/texlive/2025/texmf-dist/fonts/type1/u
+rw/times/utmri8a.pfb>
+Output written on main_english.pdf (6 pages, 3510648 bytes).
 PDF statistics:
- 82 PDF objects out of 1000 (max. 8388607)
- 46 compressed objects within 1 object stream
+ 87 PDF objects out of 1000 (max. 8388607)
+ 49 compressed objects within 1 object stream
  0 named destinations out of 1000 (max. 500000)
  26 words of extra memory for PDF output out of 10000 (max. 10000000)
 

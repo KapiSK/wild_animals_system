@@ -21,8 +21,6 @@ from pipeline_common import (Store, worker, receive_file, validate_jpeg,
                              image_identity, InvalidUpload, ReceiptConflict,
                              StorageFull, sync_directory)
 
-from file_transfer import send_sftp
-
 load_dotenv()
 UPLOAD_DIR = os.path.abspath(os.getenv("UPLOAD_DIR", "uploads"))
 MAIN_SERVER_URL = os.getenv("MAIN_SERVER_URL")
@@ -126,6 +124,8 @@ async def forward_image(payload):
         headers['X-Captured-At'] = metadata['captured_at']
     started = time.perf_counter()
     if CLOUD_TRANSFER_MODE == 'sftp':
+        # Optional cloud sender is separate from the camera SFTP inbox.
+        from file_transfer import send_sftp
         message = {'version':1, 'kind':'image', 'filename':metadata['original_filename'],
                    'cycle_id':row['cycle'], 'image_index':row['idx'], 'sha256':row['hash'],
                    'size':metadata['size'], 'captured_at':metadata.get('captured_at'),

@@ -20,3 +20,4 @@ __pycache__/
 transfer_secrets.h
 camera_ed25519
 .env.transfer
+.build/
