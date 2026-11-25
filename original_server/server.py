@@ -24,6 +24,7 @@ import shutil
 import csv
 import sys
 import hashlib
+import html
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pipeline_common import (Store, worker, receive_file, validate_jpeg, image_identity,
@@ -2124,7 +2125,8 @@ async def event_detail_by_cycle(
         {THEME_TOGGLE_UI}
         <div class="shell">
             <div class="topbar">
-                <a class="back-link" href="/gallery">← Back to Gallery</a>
+                <a class="back-link" href="/gallery">画像・動画一覧</a>
+                <a class="back-link" href="/dashboard">観測統計・種名の記録</a>
             </div>
             
             <div class="meta">
@@ -2416,14 +2418,14 @@ async def migrate_camera_data(req: CameraMigrationRequest, admin: dict = Depends
 
 @app.get("/")
 async def root():
-    return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @app.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     session_principal = get_principal_from_session(request)
     if session_principal:
-        return RedirectResponse(url="/gallery", status_code=status.HTTP_303_SEE_OTHER)
+        return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
 
     return """
     <!DOCTYPE html>
@@ -2484,7 +2486,7 @@ async def login_submit(username: str = Form(...), password: str = Form(...)):
         )
 
     session_token = create_session(principal)
-    response = RedirectResponse(url="/gallery", status_code=status.HTTP_303_SEE_OTHER)
+    response = RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=session_token,
@@ -2728,6 +2730,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
             <div style="text-align:center; margin: 0 0 16px 0;">""" + get_env_badge("Admin Settings") + """</div>
             
             <div class="page-actions" style="margin-bottom: 30px;">
+                <a class="btn btn-secondary" href="/dashboard" style="text-decoration:none;">観測統計</a>
                 <a class="btn btn-secondary" href="/gallery" style="text-decoration:none; display:inline-flex; align-items:center; gap:8px;">
                     <span style="font-size:1.2rem;">←</span> Back to Gallery
                 </a>
@@ -3442,8 +3445,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
         <title>SLAB WILD ANIMALS Web</title>
         """ + THEME_TOGGLE_SCRIPT + """
         <style>
-            @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
-            body { font-family: 'Inter', 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 20px; background-color: #f2f7f4; color: #2d3748; }
+            body { font-family: system-ui, 'Segoe UI', sans-serif; font-size: 16px; margin: 0; padding: 24px; background-color: #f3f6f8; color: #172d32; }
             h1 { text-align: center; color: #1c4532; margin-bottom: 10px; font-weight: 600; letter-spacing: -0.5px; font-size: 2.2rem; }
             h2 { color: #276749; font-weight: 500; font-size: 1.2rem; margin-bottom: 20px; text-align: center; }
             .header-accent { display: block; width: 60px; height: 4px; background: #38a169; margin: 0 auto 30px auto; border-radius: 2px; }
@@ -3453,14 +3455,9 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             .tab.active { background: #2f855a; color: white; box-shadow: 0 4px 6px rgba(47, 133, 90, 0.2); }
             .gallery-container { display: none; margin: 0 auto; max-width: 1200px; padding-bottom: 60px; }
             .gallery-container.active { display: block; }
-            .latest-container { margin: 0 auto 50px auto; max-width: 900px; text-align: center; }
-            .latest-item { background: #ffffff; border-radius: 16px; box-shadow: 0 20px 40px rgba(39, 103, 73, 0.08); overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; border: 1px solid #e2e8f0; transition: transform 0.3s ease, box-shadow 0.3s ease; }
-            .latest-item:hover { transform: translateY(-5px); box-shadow: 0 25px 50px rgba(39, 103, 73, 0.12); }
-            .latest-item img { width: 100%; max-height: 550px; object-fit: contain; cursor: pointer; background: #f8fafc; border-bottom: 1px solid #edf2f7; }
-            .latest-item span { padding: 18px; font-size: 15px; color: #4a5568; font-weight: 500; word-break: break-all; width: 100%; box-sizing: border-box; }
             .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 24px; padding: 0 20px; }
             .item { background: #ffffff; border-radius: 14px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.025); overflow: hidden; display: flex; flex-direction: column; align-items: center; transition: all 0.3s ease; border: 1px solid #edf2f7; }
-            .item:hover { transform: translateY(-8px); box-shadow: 0 20px 25px -5px rgba(39, 103, 73, 0.1), 0 10px 10px -5px rgba(39, 103, 73, 0.04); border-color: #c6f6d5; }
+            .item:hover { border-color: #126657; }
             .item .img-wrapper { width: 100%; height: 220px; overflow: hidden; background: #edf2f7; cursor: pointer; }
             .item img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.4s ease; }
             .item img:hover { transform: scale(1.05); }
@@ -3480,7 +3477,6 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             .cycle-title-thumb { width: 50px; height: 50px; border-radius: 6px; object-fit: cover; box-shadow: 0 2px 5px rgba(0,0,0,0.1); flex-shrink: 0; background: #edf2f7; border: 1px solid #d9e5dd; }
             .cycle-title-text { overflow-wrap: anywhere; }
             .cycle-latest { margin-bottom: 22px; }
-            .latest-container h3 { color: #276749; margin-bottom: 15px; font-weight: 500; }
             .controls-container { display: flex; justify-content: center; align-items: center; margin-bottom: 40px; position: relative; max-width: 1200px; margin-left: auto; margin-right: auto; padding: 0 20px; }
             .tabs { display: flex; gap: 12px; margin-bottom: 0; }
             .view-mode-selector { position: absolute; right: 20px; display: flex; align-items: center; gap: 10px; background: #ffffff; padding: 8px 16px; border-radius: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
@@ -3625,14 +3621,16 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
     </head>
     <body>
         """ + THEME_TOGGLE_UI + """
-        <h1>SLAB WILD ANIMALS Web</h1>
+        <h1>画像・動画の観測記録</h1>
         <div style="text-align:center; margin: 0 0 12px 0;">""" + get_env_badge() + """</div>
         <div class="header-accent"></div>
-        <p style="text-align:center; color:#4a5568; margin:0 0 24px 0;">Logged in as: <strong>__USERNAME__</strong> (__ROLE__)</p>
+        <p style="text-align:center; color:#4a5568; margin:0 0 24px 0;">閲覧中: <strong>__USERNAME__</strong> (__ROLE__)</p>
         <div class="top-actions">
+            <a class="action-link primary" href="/dashboard">観測統計</a>
             __ADMIN_LINK__
-            <button onclick="openExportModal()" class="action-link secondary" style="background:#3182ce; color:white; border:none; cursor:pointer;">📦 Export Dataset</button>
-            <a class="action-link danger" href="/logout">Logout</a>
+            <button onclick="openExportModal()" class="action-link secondary" style="background:#3182ce; color:white; border:none; cursor:pointer;">画像データを出力</button>
+            <button onclick="fetchImages()" class="action-link secondary" style="border:none;cursor:pointer;">最新の情報に更新</button>
+            <a class="action-link danger" href="/logout">ログアウト</a>
         </div>
         
         <div class="controls-container">
@@ -3697,6 +3695,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             </div>
         </div>
         
+        <p id="gallery-status" role="status" aria-live="polite" style="text-align:center;">観測記録を読み込んでいます…</p>
         <div class="gallery-container active" id="gallery-processed"></div>
         <div class="gallery-container" id="gallery-raw"></div>
         
@@ -4676,15 +4675,24 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                 contentEl.innerHTML = html;
             }
 
+            let galleryRequest = null;
             function fetchImages() {
+                if (galleryRequest) galleryRequest.abort();
+                const request = new AbortController();
+                galleryRequest = request;
+                function readResponse(response) {
+                    if (response.status === 401) { window.location.href = '/login'; throw new Error('ログインが必要です'); }
+                    if (!response.ok) throw new Error('読み込みに失敗しました');
+                    return response.json();
+                }
                 const params = new URLSearchParams();
                 Object.entries(currentFilters).forEach(([key, value]) => {
                     if (value && value !== 'all') params.set(key, value);
                 });
                 const query = params.toString();
                 Promise.all([
-                    fetch('/api/images' + (query ? `?${query}` : '')).then(r => r.json()),
-                    fetch('/api/telemetry').then(r => r.json())
+                    fetch('/api/images' + (query ? `?${query}` : ''), {signal: request.signal}).then(readResponse),
+                    fetch('/api/telemetry', {signal: request.signal}).then(readResponse)
                 ]).then(([data, teleData]) => {
                     let teleChanged = false;
                     if (teleData.status === 'ok') {
@@ -4698,7 +4706,8 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                         const processedChanged = !arraysEqual(currentProcessed, data.processed);
                         const rawChanged = !arraysEqual(currentRaw, data.raw);
                         
-                        if (processedChanged || rawChanged || teleChanged) {
+                        const metadataChanged = JSON.stringify(currentMetadata) !== JSON.stringify(data.metadata);
+                        if (processedChanged || rawChanged || teleChanged || metadataChanged) {
                             currentProcessed = data.processed;
                             currentRaw = data.raw;
                             currentMetadata = data.metadata;
@@ -4712,11 +4721,12 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                 renderGallery('gallery-raw', data.raw, '/images/raw');
                             }
                         }
+                        document.getElementById('gallery-status').textContent = '更新: ' + new Date().toLocaleTimeString('ja-JP') + ' · 表示中は30秒ごとに自動更新';
                     } else {
-                        console.error('API Error:', data.message);
+                        throw new Error('観測記録を取得できませんでした');
                     }
                 }).catch(err => {
-                    console.error('Fetch Error:', err.message);
+                    if (err.name !== 'AbortError') document.getElementById('gallery-status').textContent = err.message + '。「最新の情報に更新」で再試行してください。';
                 });
             }
 
@@ -4740,8 +4750,9 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
 
             // Initial load
             fetchImages();
-            // Poll every 5 seconds to auto-update
-            setInterval(fetchImages, 5000);
+            // Avoid unnecessary background requests while another tab is active.
+            setInterval(() => { if (!document.hidden) fetchImages(); }, 30000);
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) fetchImages(); });
         </script>
     
         <!-- Export Modal -->
@@ -4884,14 +4895,22 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
 </body>
     </html>
     """
-    html_content = html_content.replace("__USERNAME__", principal.get("username", "unknown"))
-    html_content = html_content.replace("__ROLE__", principal.get("role", "user"))
+    html_content = html_content.replace("__USERNAME__", html.escape(principal.get("username", "unknown")))
+    html_content = html_content.replace("__ROLE__", html.escape(principal.get("role", "user")))
     html_content = html_content.replace("__IS_ADMIN__", is_admin_str)
     admin_link = ""
     if principal.get("role") == "admin":
         admin_link = '<a class="action-link secondary" href="/admin">Admin Settings</a>'
     html_content = html_content.replace("__ADMIN_LINK__", admin_link)
     return html_content
+
+try:
+    from .observations import install_observation_routes
+except ImportError:
+    from observations import install_observation_routes
+
+install_observation_routes(app, EVENT_METADATA_DIR, verify_credentials, verify_admin,
+                           security, get_optional_principal)
 
 if __name__ == "__main__":
     import uvicorn
