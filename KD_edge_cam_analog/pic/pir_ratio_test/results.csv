@@ -1,0 +1,1 @@
+date,test_id,sensor_model,supply_v,center_mv,threshold_mv,threshold_percent,window_ms,sample_ms,input_pattern,distance_m,direction,speed,trial,measured_window_ms,measured_outside_ms,adc_min,adc_max,outside_count,sample_count,expected_result,led_result,overrun,reset,ra0_always_low,current_ma,notes

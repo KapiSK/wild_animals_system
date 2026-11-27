@@ -1,7 +1,7 @@
 """SpeciesNet crop classification on original images, using existing MD boxes.
 
-The runtime is optional and imported lazily. No country/geofence filtering is
-applied: these are classifier suggestions, never human-confirmed observations.
+The runtime is optional and imported lazily. Geographic postprocessing uses
+official model rules; suggestions are never human-confirmed observations.
 """
 import logging
 import math
@@ -47,11 +47,16 @@ def accepted_species(metadata):
 
 class SpeciesClassifier:
     def __init__(self, enabled=True, model_name=DEFAULT_MODEL, device=None,
-                 threshold=0.8, runner=None):
+                 threshold=0.8, runner=None, country="", geofencer=None):
         if not math.isfinite(threshold) or not 0 <= threshold <= 1:
             raise ValueError("SPECIESNET_MIN_CONF must be between 0 and 1")
         self.enabled, self.model_name, self.device = enabled, model_name, device
         self.threshold = threshold
+        if country not in ("", "JPN"):
+            raise ValueError("SPECIESNET_COUNTRY must be empty or JPN")
+        self.country = country
+        self.geofencer = geofencer or self._geofence
+        self.ensemble = None
         self.runner = runner or self._predict
         self.model = None
         self.lock = threading.Lock()
@@ -62,7 +67,20 @@ class SpeciesClassifier:
         return cls(enabled=os.getenv("SPECIESNET_ENABLED", "true").lower() in ("1", "true", "yes"),
                    model_name=os.getenv("SPECIESNET_MODEL", DEFAULT_MODEL),
                    device=os.getenv("SPECIESNET_DEVICE") or "cpu",
-                   threshold=float(os.getenv("SPECIESNET_MIN_CONF", "0.8")))
+                   threshold=float(os.getenv("SPECIESNET_MIN_CONF", "0.8")),
+                   country=os.getenv("SPECIESNET_COUNTRY", "").strip().upper())
+
+    def _geofence(self, candidates):
+        from speciesnet.ensemble import SpeciesNetEnsemble
+        from speciesnet.geofence_utils import geofence_animal_classification
+        if self.ensemble is None:
+            self.ensemble = SpeciesNetEnsemble(self.model_name, geofence=True)
+        label, score, source = geofence_animal_classification(
+            labels=[c['label'] for c in candidates], scores=[c['score'] for c in candidates],
+            country=self.country, admin1_region=None,
+            taxonomy_map=self.ensemble.taxonomy_map, geofence_map=self.ensemble.geofence_map,
+            enable_geofence=True)
+        return candidate(label, score), source
 
     def _predict(self, image_path, boxes):
         from PIL import Image, ImageOps
@@ -90,7 +108,8 @@ class SpeciesClassifier:
 
     def classify(self, image_path, detections):
         result = {"model": self.model_name, "threshold": self.threshold,
-                  "geofencing": False, "classified_at": datetime.now(timezone.utc).isoformat(),
+                  "geofencing": bool(self.country), "country": self.country,
+                  "classified_at": datetime.now(timezone.utc).isoformat(),
                   "detections": []}
         if not self.enabled:
             return dict(result, status="disabled")
@@ -125,8 +144,17 @@ class SpeciesClassifier:
                     candidates = sorted([candidate(label, score) for label, score in zip(labels, scores)],
                                         key=lambda c: c["score"], reverse=True)[:3]
                     top = candidates[0]
+                    raw_candidates = candidates
+                    source = 'classifier'
+                    if self.country:
+                        top, source = self.geofencer(candidates)
+                        # Raw alternatives remain auditable, but are never promoted
+                        # to a species when the top prediction rolls up to a family.
+                        candidates = [top]
                     result["detections"].append({"detection_index": index, "bbox": box,
                                                  "candidates": candidates,
+                                                 "raw_candidates": raw_candidates,
+                                                 "prediction_source": source,
                                                  "accepted": top["is_species"] and top["score"] >= self.threshold})
                 result["status"] = "ok"
             except Exception as exc:

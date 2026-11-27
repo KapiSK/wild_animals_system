@@ -9,10 +9,12 @@ import threading
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
+from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 try:
     from .species_classifier import accepted_species
     from .species_jobs import read_results
@@ -25,6 +27,7 @@ UNKNOWN = "未分類の動物"
 
 
 class Annotation(BaseModel):
+    review_status: Literal['auto', 'species', 'no_animal', 'unknown'] = 'auto'
     species: list[str] = Field(default_factory=list, max_length=12)
     note: str = Field(default="", max_length=1000)
 
@@ -35,6 +38,55 @@ class Annotation(BaseModel):
         if any(len(v) > 40 or any(ord(c) < 32 for c in v) for v in result):
             raise ValueError("種名は40文字以内で入力してください")
         return result
+
+    @model_validator(mode='after')
+    def consistent_review(self):
+        if self.review_status == 'species' and not self.species:
+            raise ValueError('確認した動物種を入力してください')
+        if self.review_status in ('no_animal', 'unknown') and self.species:
+            raise ValueError('この確認結果には種名を指定できません')
+        return self
+
+
+def classification_state(predictions):
+    results = list(predictions.values())
+    if not results:
+        return 'not_run'
+    states = {r.get('status') for r in results}
+    if 'error' in states:
+        return 'error'
+    if 'pending' in states:
+        return 'pending'
+    if 'ok' in states:
+        detections = [d for r in results for d in r.get('detections', [])]
+        if any(d.get('accepted') for d in detections):
+            return 'classified'
+        if any('geofence' in d.get('prediction_source', '') for d in detections):
+            return 'geofenced'
+        if any(d.get('candidates') and not d['candidates'][0].get('is_species') for d in detections):
+            return 'higher_taxon'
+        return 'low_score'
+    if states == {'no_animals'}:
+        return 'no_animals'
+    if 'disabled' in states:
+        return 'disabled'
+    return 'not_run'
+
+
+def image_urls(meta, camera):
+    """Only emit images inside this authorized camera, never arbitrary metadata paths."""
+    paths = [meta.get('best_image')] + list(meta.get('images') or [])
+    result = []
+    for path in paths:
+        if not isinstance(path, str):
+            continue
+        parts = path.split('/')
+        if len(parts) != 2 or parts[0] != camera or parts[1] in ('', '.', '..') or '\\' in path:
+            continue
+        url = '/images/raw/' + '/'.join(quote(p, safe='') for p in parts)
+        if url not in result:
+            result.append(url)
+    return result
 
 
 def event_time(value):
@@ -80,14 +132,25 @@ class Observations:
                 predictions.update(read_results(self.metadata_dir, camera, event))
                 ai_species = accepted_species({'speciesnet': predictions})
                 effective_species = annotation.species or (ai_species if include_ai else [])
+                reviewed = bool(annotation.species) or annotation.review_status != 'auto'
+                if annotation.review_status == 'no_animal':
+                    animal, effective_species = False, []
+                elif annotation.review_status == 'unknown':
+                    animal, effective_species = True, []
                 # One row per camera/event, never one row per frame or bounding box.
                 when = event_time(meta.get("cycle_time"))
                 rows.append({"camera_id": camera, "event_id": event,
                              "time": when.isoformat() if when else None,
                              "animal": animal, "species": effective_species or ([UNKNOWN] if animal else []),
-                             "species_source": "manual" if annotation.species else "ai" if include_ai and ai_species else "unknown",
+                             "species_source": "manual" if reviewed else "ai" if include_ai and ai_species else "unknown",
                              "ai_species": ai_species, "speciesnet": predictions,
-                             "reviewed": bool(annotation.species), "note": annotation.note})
+                             "reviewed": reviewed, "review_status": annotation.review_status,
+                             "manual_species": annotation.species, "note": annotation.note,
+                             "images": image_urls(meta, camera),
+                             "classification_state": classification_state(predictions),
+                             "receipt_state": ('complete' if meta['complete'] else 'partial') if 'complete' in meta else 'unknown',
+                             "origin_cycle_id": meta.get('origin_cycle_id'),
+                             "detected_images_count": meta.get('detected_images_count')})
             except (OSError, ValueError, TypeError, AttributeError, HTTPException):
                 skipped += 1
                 logging.getLogger(__name__).warning("Skipping unreadable observation: %s", path.name)
@@ -158,7 +221,8 @@ def csv_cell(value):
     return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
 
 
-def install_observation_routes(app, metadata_dir, verify_credentials, verify_admin, security, get_optional_principal):
+def install_observation_routes(app, metadata_dir, verify_credentials, verify_admin, security, get_optional_principal,
+                               notification_job=None):
     store = Observations(metadata_dir, Path(metadata_dir).parent / "observation_annotations")
 
     def query(start: date | None = None, end: date | None = None, camera: str = "", species: str = "",
@@ -182,6 +246,18 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
     def statistics(page: int = Query(1, ge=1), page_size: int = Query(24, ge=1, le=100), result=Depends(query)):
         result["total"] = len(result["events"])
         result["events"] = result["events"][(page-1)*page_size:page*page_size]
+        for row in result['events']:
+            row['notification_state'] = 'unknown'
+            if notification_job and row.get('origin_cycle_id'):
+                try:
+                    job = notification_job('notify:' + row['origin_cycle_id'])
+                    if job:
+                        row['notification_state'] = ('sent' if job['state'] == 'done' else
+                            'retry' if job.get('error') else 'sending' if job['state'] == 'working' else 'queued')
+                    elif row.get('detected_images_count') == 0:
+                        row['notification_state'] = 'not_required'
+                except Exception:
+                    pass  # Unknown is preferable to a false success or leaking SMTP diagnostics.
         result["page"] = page
         return result
 

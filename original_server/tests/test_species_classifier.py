@@ -70,6 +70,26 @@ class SpeciesTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 SpeciesClassifier(threshold=threshold)
 
+    def test_japan_rollup_keeps_raw_candidates_and_does_not_count_family(self):
+        from original_server.species_classifier import candidate
+        runner = Mock(return_value=[{'classes': [DEER, BOAR], 'scores': [.9, .1]}])
+        geofencer = Mock(return_value=(candidate(FAMILY, .9), 'classifier+geofence+family'))
+        result = SpeciesClassifier(runner=runner, country='JPN', geofencer=geofencer).classify('x', [BOX])
+        self.assertTrue(result['geofencing'])
+        self.assertEqual(result['country'], 'JPN')
+        self.assertEqual(result['detections'][0]['raw_candidates'][0]['label'], DEER)
+        self.assertEqual(result['detections'][0]['candidates'][0]['label'], FAMILY)
+        self.assertFalse(result['detections'][0]['accepted'])
+        self.assertEqual(accepted_species({'speciesnet': {'x': result}}), [])
+
+    def test_geofence_failure_is_not_silently_treated_as_unfiltered(self):
+        runner = Mock(return_value=[{'classes': [DEER], 'scores': [.99]}])
+        with self.assertLogs('original_server.species_classifier', level='ERROR'):
+            result = SpeciesClassifier(runner=runner, country='JPN',
+                geofencer=Mock(side_effect=OSError('rules missing'))).classify('x', [BOX])
+        self.assertEqual(result['status'], 'error')
+        self.assertEqual(result['detections'], [])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,7 @@
 # KD_edge_cam アナログPIR版
 
+PIC単体で電圧しきい値と範囲外割合を比較する場合は [アナログPIR割合テスト](pic/pir_ratio_test/README.md) を使用する。ESP32へ給電せず、観測窓と採否を出力する独立した試験用ファームウェア。
+
 PIC16LF18313 + Panasonic PaPIRs EKMC2606812Kを使う変更版。旧版のPIC12F629用コードは `../KD_edge_cam/pic/main.c` に保持する。ESP32は [既存のSFTP対応ファームウェア](../KD_edge_cam/esp/camera/camera.ino) を共用する。独立したPICファームウェアと配線・設定仕様をこのフォルダで管理する。
 
 2026-11-27: XC8 v3.10 / PIC16F1xxxx_DFP 1.29.444で既定設定のHEX生成を確認。プログラム253 words / 2048 words、RAM 14 bytes / 256 bytes。実機書き込み、波形、検知性能、消費電流は未確認。

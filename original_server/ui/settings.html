@@ -1,0 +1,81 @@
+<style>
+/* Keep existing camera/user controls, with a quieter, responsive settings layout. */
+html{scroll-behavior:smooth;scroll-padding-top:24px}body{background:#eef3f4!important;font-family:system-ui,sans-serif!important}.blob{display:none}.container{max-width:1120px!important}.glass-card{background:#fff!important;border:1px solid #dbe4e5!important;box-shadow:0 3px 14px #163b3610!important;border-radius:16px!important}h1{font-size:2rem!important;color:#183f38!important;text-shadow:none!important}.page-actions a{padding:10px 14px;border-radius:8px}.setup-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.setup-grid label{display:block;margin-bottom:8px}.setup-grid input,.setup-grid select{width:100%;box-sizing:border-box;font:inherit;padding:12px;border:1px solid #aebfbb;border-radius:8px;background:white;color:#18352d}.setup-help{font-size:.95rem;line-height:1.8;color:#536961}.setup-state{padding:14px 18px;border-left:4px solid #21745a;background:#eff8f2;line-height:1.8;margin:16px 0;white-space:pre-line}.setup-state.error{border-color:#b83838;background:#fff0ef;color:#8d2020}.setup-state.pending{border-color:#b48118;background:#fff8e6}.setup-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:20px}.setup-preview{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.setup-preview figure{margin:0;max-width:160px}.setup-preview img{width:150px;height:100px;object-fit:cover;border-radius:8px}.setup-preview figcaption{overflow-wrap:anywhere;font-size:.9rem}.setup-progress{width:100%;height:14px;accent-color:#21745a}.setup-log{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.8}fieldset.setup-fields{border:0;padding:0;margin:0}button:disabled{opacity:.5;cursor:wait}table{display:block;overflow-x:auto}input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #66ac91!important;outline-offset:2px}
+[data-theme="dark"] body{background:#142128!important}[data-theme="dark"] .glass-card{background:#203039!important;border-color:#40565e!important}[data-theme="dark"] h1{color:#d7eee6!important}[data-theme="dark"] .setup-grid input,[data-theme="dark"] .setup-grid select{background:#142128;color:#e5f2ed;border-color:#536a70}[data-theme="dark"] .setup-help{color:#bfd0cc}[data-theme="dark"] .setup-state{background:#183d32;color:#d7eee6}[data-theme="dark"] .setup-state.pending{background:#493a1b;color:#f9e8bc}[data-theme="dark"] .setup-state.error{background:#492424;color:#ffd7d7}
+@media(max-width:760px){.setup-grid{grid-template-columns:1fr}.add-row,.config-grid,.user-access-form{grid-template-columns:1fr!important}.glass-card{padding:20px!important}.container{padding:14px!important}}
+</style>
+<section class="glass-card" id="location-setup">
+ <div class="card-header"><h2>カメラの位置・表示名</h2></div>
+ <p class="setup-help">登録済みのカメラを選び、緯度・経度を入力するか地図をクリックしてください。位置と表示名は観測データのカメラIDを変更せずに保存します。</p>
+ <p><a href="/map" target="_blank" rel="noopener">カメラ地図を大きく開く</a></p>
+ <iframe src="/map?embed=1" title="カメラ位置の登録地図" loading="lazy" style="width:100%;height:880px;border:1px solid #c7d6d0;border-radius:10px"></iframe>
+</section>
+<section class="glass-card" id="runtime-setup">
+ <div class="card-header"><h2>メール・動物分類の設定</h2></div>
+ <p class="setup-help">この枠の設定はまとめて保存します。保存後はサーバーを再起動すると反映されます。カメラ登録・通知先リスト・閲覧権限は、それぞれの操作で保存されます。</p>
+ <div id="runtime-status" class="setup-state" role="status">設定を読み込んでいます…</div>
+ <form id="runtime-form"><fieldset id="runtime-fields" class="setup-fields" disabled>
+ <h3>メールの送信と宛先</h3>
+ <div class="setup-grid">
+  <div><label for="cfg-SENDER_EMAIL">送信元メールアドレス</label><input id="cfg-SENDER_EMAIL" type="email"></div>
+  <div><label for="cfg-RECIPIENT_EMAIL">標準の通知先（カンマ区切り）</label><input id="cfg-RECIPIENT_EMAIL" type="text"></div>
+  <div><label for="cfg-SMTP_SERVER">SMTPサーバー</label><input id="cfg-SMTP_SERVER" required></div>
+  <div><label for="cfg-SMTP_PORT">SMTPポート</label><input id="cfg-SMTP_PORT" type="number" min="1" max="65535" required><p class="setup-help">現在の送信方式はSTARTTLSです（通常587）。</p></div>
+  <div><label for="cfg-SENDER_PASSWORD">メール送信用パスワード</label><input id="cfg-SENDER_PASSWORD" type="password" autocomplete="new-password" placeholder="変更するときだけ入力"><p id="password-state" class="setup-help"></p></div>
+ </div>
+ <h3>SpeciesNetによる動物種の分類</h3>
+ <p class="setup-help">通知と別のプロセスで分類します。動物検出の通知は分類の完了を待ちません。</p>
+ <div class="setup-grid">
+  <div><label for="cfg-SPECIESNET_ENABLED">自動分類</label><select id="cfg-SPECIESNET_ENABLED"><option value="true">有効</option><option value="false">無効</option></select></div>
+  <div><label for="cfg-SPECIESNET_COUNTRY">撮影地域</label><select id="cfg-SPECIESNET_COUNTRY"><option value="JPN">日本（JPN）</option><option value="">地域制限なし</option></select></div>
+  <div><label for="cfg-SPECIESNET_MIN_CONF">種として採用する最小スコア</label><input id="cfg-SPECIESNET_MIN_CONF" type="number" min="0" max="1" step="0.01" required><p class="setup-help">標準は0.80。実測の正解率を表す値ではありません。</p></div>
+  <div><label for="cfg-SPECIESNET_DEVICE">分類に使用するデバイス</label><input id="cfg-SPECIESNET_DEVICE" required placeholder="cpu"><p class="setup-help">標準は cpu。専用GPUがある場合は cuda:1 などを指定できます。</p></div>
+  <div><label for="cfg-SPECIESNET_CPU_THREADS">分類用CPUスレッド数</label><input id="cfg-SPECIESNET_CPU_THREADS" type="number" min="1" max="8" required><p class="setup-help">通知・検出処理への負荷を抑えるため、1を推奨します。</p></div>
+ </div>
+ <p class="setup-help">「日本」は公式の生息地域ルールを適用します。地域外の種は科などの上位分類にまとめ、種別統計では未分類として扱います。ルールがない種は除外できないため、日本の動物だけを完全に保証するものではありません。元の候補も記録に残します。</p>
+ <p class="setup-help">変更は再起動後に処理する画像から適用されます。過去の分類結果は自動で再計算しません。</p>
+ <div class="setup-actions"><button type="submit" class="btn">メール・分類設定を保存</button><button type="button" class="btn btn-secondary" id="japan-preset">日本向けの推奨値を入力</button></div>
+ </fieldset></form>
+ <details style="margin-top:18px"><summary>反映方法・現在の稼働設定</summary><p class="setup-help">今回のテスト実機では、SSHで次を実行してください。他の環境ではサービス名を合わせてください。</p><pre>sudo systemctl restart wild-animal-server-local</pre><button class="btn btn-secondary" type="button" id="reload-runtime">設定状態を再確認</button><p id="active-settings" class="setup-help"></p></details>
+</section>
+<section class="glass-card" id="test-setup">
+ <div class="card-header"><h2>画像を送って動作確認</h2></div>
+ <p class="setup-help">このサーバーへ画像を送り、受信・検出・分類・統計を確認できます。管理者ログインを使うためAPI_TOKENの入力は不要です。通常の設定に応じて通知メールも送られます。</p>
+ <fieldset id="setup-test-fields" class="setup-fields"><div class="setup-grid"><div><label for="setup-test-camera">テスト用カメラID</label><input id="setup-test-camera" value="testcam01"></div><div><label for="setup-test-images">画像1枚または3枚（1枚20 MiB以下）</label><input id="setup-test-images" type="file" accept="image/*" multiple></div></div></fieldset>
+ <p class="setup-help">1枚の場合は同じ画像を3枚分として送信します。テストデータも統計に含まれます。不要なイベントはギャラリーから削除してください。</p>
+ <div id="setup-test-preview" class="setup-preview"></div><progress class="setup-progress" id="setup-test-progress" max="3" value="0"></progress>
+ <div class="setup-actions"><button class="btn" id="setup-test-send">テストイベントを送信</button><button class="btn btn-secondary" id="setup-test-retry" hidden>同じイベントを再送</button><a href="/gallery" target="_blank" rel="noopener">ギャラリー</a><a href="/dashboard" target="_blank" rel="noopener">観測統計</a></div>
+ <p id="setup-test-status" role="status" class="setup-log">画像を選択してください。</p>
+</section>
+<script>
+(()=>{
+ const $=id=>document.getElementById(id);
+ const keys=['SENDER_EMAIL','RECIPIENT_EMAIL','SMTP_SERVER','SMTP_PORT','SENDER_PASSWORD','SPECIESNET_ENABLED','SPECIESNET_COUNTRY','SPECIESNET_MIN_CONF','SPECIESNET_DEVICE','SPECIESNET_CPU_THREADS'];
+ const numbers=new Set(['SMTP_PORT','SPECIESNET_MIN_CONF','SPECIESNET_CPU_THREADS']);
+ let savedState=null;
+ function message(text,kind=''){const el=$('runtime-status');el.textContent=text;el.className='setup-state '+kind;}
+ async function api(url,options){const res=await fetch(url,options);let data;try{data=await res.json()}catch{throw Error('応答を読み込めません。ログイン状態を確認してください。')}
+  if(!res.ok){if(Array.isArray(data.detail))throw Error(data.detail.map(e=>`${e.loc.slice(1).join('.')}: ${e.msg}`).join('\n'));throw Error(data.detail||'処理に失敗しました。')}return data;}
+ function render(data){savedState=data;for(const key of keys)if(key!=='SENDER_PASSWORD')$('cfg-'+key).value=String(data.saved[key]);$('cfg-SENDER_PASSWORD').value='';
+  $('password-state').textContent=data.saved.password_configured?'登録済みです。空欄で保存すると現在の値を維持します。':'未登録です。メール送信には設定が必要です。';
+  const a=data.active;$('active-settings').textContent=`稼働中：自動分類 ${a.SPECIESNET_ENABLED?'有効':'無効'} / 地域 ${a.SPECIESNET_COUNTRY||'制限なし'} / 最小スコア ${a.SPECIESNET_MIN_CONF} / ${a.SPECIESNET_DEVICE} / CPU ${a.SPECIESNET_CPU_THREADS}スレッド`;
+  message(data.restart_required?'保存済みの変更があります。サーバーを再起動して反映してください。':'保存済みの設定と稼働中の設定は一致しています。',data.restart_required?'pending':'');$('runtime-fields').disabled=false;}
+ async function load(){try{render(await api('/api/config/runtime'))}catch(e){message(e.message,'error')}}
+ $('runtime-form').addEventListener('input',()=>message('未保存の変更があります。設定を保存してください。','pending'));
+ $('japan-preset').onclick=()=>{for(const [key,value] of Object.entries({SPECIESNET_ENABLED:'true',SPECIESNET_COUNTRY:'JPN',SPECIESNET_MIN_CONF:'0.8',SPECIESNET_DEVICE:'cpu',SPECIESNET_CPU_THREADS:'1'}))$('cfg-'+key).value=value;message('日本向けの値を入力しました。保存後にサーバーを再起動してください。','pending')};
+ $('runtime-form').onsubmit=async e=>{e.preventDefault();const data={};for(const key of keys){const value=$('cfg-'+key).value;data[key]=numbers.has(key)?Number(value):key==='SPECIESNET_ENABLED'?value==='true':value;}$('runtime-fields').disabled=true;try{render(await api('/api/config/runtime',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}))}catch(e){message(e.message,'error')}finally{$('runtime-fields').disabled=false}};
+ $('reload-runtime').onclick=load;load();
+ let previews=[],job=null,busy=false;
+ $('setup-test-images').onchange=()=>{previews.forEach(URL.revokeObjectURL);previews=[];$('setup-test-preview').replaceChildren();job=null;$('setup-test-retry').hidden=true;for(const file of [...$('setup-test-images').files].slice(0,3)){const fig=document.createElement('figure'),img=document.createElement('img'),cap=document.createElement('figcaption');img.src=URL.createObjectURL(file);previews.push(img.src);img.alt=file.name;cap.textContent=file.name;fig.append(img,cap);$('setup-test-preview').append(fig)}};
+ async function test(retry=false){if(busy)return;const status=$('setup-test-status');
+  if(!retry){const files=[...$('setup-test-images').files],camera=$('setup-test-camera').value.trim();if(![1,3].includes(files.length)){status.textContent='画像は1枚または3枚を選んでください。';return}if(files.some(f=>f.size>20*1024*1024)){status.textContent='画像は1枚20 MiB以下にしてください。';return}if(!/^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/.test(camera)||camera.includes('X')){status.textContent='カメラIDは英数字とハイフンで指定してください（大文字Xを除く）。';return}
+   job={camera,sequence:String(Date.now())+String(crypto.getRandomValues(new Uint32Array(1))[0]).padStart(10,'0'),files:files.length===1?[files[0],files[0],files[0]]:files};}
+  busy=true;$('setup-test-fields').disabled=true;$('setup-test-send').disabled=true;$('setup-test-retry').disabled=true;$('setup-test-retry').hidden=true;$('setup-test-progress').value=0;const lines=[`カメラ ${job.camera} / イベント ${job.sequence}`];
+  try{for(let i=0;i<3;i++){status.textContent=lines.join('\n')+`\n${i+1}/3枚目を送信中…`;const body=new FormData();body.append('file',job.files[i]);body.append('camera',job.camera);body.append('sequence',job.sequence);body.append('index',String(i+1));const result=await api('/api/admin/test-image',{method:'POST',body});if(result.status!=='ok')throw Error('受領を確認できませんでした。');lines.push(`${i+1}/3 受領済み${result.duplicate?'（重複）':''}`);$('setup-test-progress').value=i+1;}
+   status.textContent=lines.join('\n')+'\n受領完了。検出・分類は非同期です。ギャラリーと統計を更新してください。';
+  }catch(e){status.textContent=lines.join('\n')+'\n'+e.message+'\n同じイベントを再送できます。';$('setup-test-retry').hidden=false}finally{busy=false;$('setup-test-fields').disabled=false;$('setup-test-send').disabled=false;$('setup-test-retry').disabled=false}}
+ $('setup-test-send').onclick=()=>test();$('setup-test-retry').onclick=()=>test(true);
+ // Follow the setup order while retaining the existing user administration controls.
+ document.addEventListener('DOMContentLoaded',()=>{const access=document.getElementById('access-setup')?.closest('.glass-card');if(access)access.after($('test-setup'));});
+})();
+</script>

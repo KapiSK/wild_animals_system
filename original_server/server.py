@@ -1551,6 +1551,41 @@ async def upload_image(request: Request, file: UploadFile = File(...), api_key: 
         if temporary:
             Path(temporary).unlink(missing_ok=True)
 
+@app.post('/api/admin/test-image')
+async def admin_test_image(request: Request, file: UploadFile = File(...),
+                           camera: str = Form(...), sequence: str = Form(...),
+                           index: int = Form(...), admin: dict = Depends(verify_admin)):
+    """Send an admin-selected image through the normal durable upload path."""
+    import io
+    try:
+        from .tools.send_test_images import jpeg_bytes
+    except ImportError:
+        from tools.send_test_images import jpeg_bytes
+    if (not re.fullmatch(r'[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*', camera) or 'X' in camera
+            or not re.fullmatch(r'[0-9]{1,30}', sequence) or index not in (1, 2, 3)):
+        raise HTTPException(422, 'カメラID・イベント番号・画像番号を確認してください。')
+    data = await file.read(20 * 1024 * 1024 + 1)
+    if len(data) > 20 * 1024 * 1024:
+        raise HTTPException(413, '入力画像は20 MiB以下にしてください。')
+    try:
+        data = await asyncio.to_thread(jpeg_bytes, io.BytesIO(data))
+    except Exception:
+        raise HTTPException(422, '画像を読み込めません。画像形式・サイズを確認してください。') from None
+    cycle = f'{camera}-{sequence}'
+    scope = dict(request.scope)
+    scope['headers'] = [(k.lower().encode(), v.encode()) for k, v in {
+        'X-Cycle-Id': cycle, 'X-Img-Index': str(index),
+        'X-Content-SHA256': hashlib.sha256(data).hexdigest(), 'X-File-Size': str(len(data)),
+        'X-Edge-Received-At': str(time.time()), 'X-Edge-Decision': 'positive',
+        'X-Transfer-Reason': 'positive',
+    }.items()]
+    upload = UploadFile(file=io.BytesIO(data), filename=f'pi_Rcv{time.strftime("%H%M%S")}_{cycle}-{index}.jpg')
+    try:
+        return await upload_image(Request(scope), upload, api_key=API_TOKEN)
+    finally:
+        await upload.close()
+
+
 @app.post("/upload_video")
 async def upload_video(
     file: UploadFile = File(...),
@@ -2744,7 +2779,13 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
         """ + THEME_TOGGLE_UI + """
         <div class="blob"></div>
         <div class="container">
-            <h1>Admin Dashboard</h1>
+            <h1>システム設定</h1>
+            <p style="text-align:center;line-height:1.8">カメラの登録から通知・動物分類・閲覧権限まで、順に設定できます。</p>
+            <nav class="page-actions" aria-label="設定項目">
+                <a href="#camera-setup">カメラ登録</a><a href="#location-setup">位置登録</a><a href="#mailing-setup">通知先</a>
+                <a href="#runtime-setup">メール・動物分類</a><a href="#access-setup">閲覧権限</a>
+                <a href="#test-setup">動作確認</a>
+            </nav>
             <div style="text-align:center; margin: 0 0 16px 0;">""" + get_env_badge("Admin Settings") + """</div>
             
             <div class="page-actions" style="margin-bottom: 30px;">
@@ -2756,7 +2797,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
             </div>
             <div class="glass-card">
                 <div class="card-header">
-                    <h2>Camera Edge Mapping</h2>
+                    <h2 id="camera-setup">カメラの登録・表示名</h2>
                 </div>
                 <div id="unmapped-add-rows-container">
                     <!-- Loaded via JS for new cameras -->
@@ -2791,7 +2832,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
 
             <div class="glass-card">
                 <div class="card-header">
-                    <h2>📧 Mailing Lists</h2>
+                    <h2 id="mailing-setup">通知先リスト</h2>
                 </div>
                 <div class="add-row" style="grid-template-columns: 1fr 2fr 1fr;">
                     <div class="form-group" style="margin-bottom:0">
@@ -2814,28 +2855,11 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                 </table>
             </div>
 
-            <div class="glass-card">
-                <div class="card-header">
-                    <h2>System Email Configuration</h2>
-                </div>
-                
-                <div class="form-group">
-                    <label>Default Alert Recipients (Comma separated)</label>
-                    <input type="text" id="env-recipient" placeholder="alert@example.com">
-                </div>
-                <div class="form-group">
-                    <label>System Sender Email</label>
-                    <input type="email" id="env-sender" placeholder="system@gmail.com">
-                </div>
-                
-                <div style="text-align: right">
-                    <button class="btn" onclick="saveEnv()">Save Changes</button>
-                </div>
-            </div>
+            __RUNTIME_SETTINGS__
             
             <div class="glass-card">
                 <div class="card-header">
-                    <h2>User Gallery Access</h2>
+                    <h2 id="access-setup">ユーザーとカメラの閲覧権限</h2>
                 </div>
                 <p style="color: var(--text-sub); margin-top:0; line-height:1.7;">
                     一般ユーザ用のログイン情報と、閲覧を許可するカメラIDを設定します。
@@ -2848,7 +2872,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                     </div>
                     <div class="form-group" style="margin-bottom:0">
                         <label>Password</label>
-                        <input type="text" id="new-user-password" placeholder="password">
+                        <input type="password" id="new-user-password" placeholder="password" autocomplete="new-password">
                     </div>
                     <div class="form-group" style="margin-bottom:0">
                         <label>Allowed Camera IDs</label>
@@ -2917,11 +2941,6 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                     currentMapping = await mapRes.json();
                     renderMapping();
 
-                    const envRes = await fetch('/api/config/env');
-                    const envData = await envRes.json();
-                    document.getElementById('env-recipient').value = envData.RECIPIENT_EMAIL || '';
-                    document.getElementById('env-sender').value = envData.SENDER_EMAIL || '';
-                    
                     await fetchUnmapped();
 
                     const mlRes = await fetch('/api/config/mailing_lists');
@@ -3376,19 +3395,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
             }
 
             async function saveEnv() {
-                const recipient = document.getElementById('env-recipient').value.trim();
-                const sender = document.getElementById('env-sender').value.trim();
-                
-                try {
-                    await fetch('/api/config/env', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({RECIPIENT_EMAIL: recipient, SENDER_EMAIL: sender})
-                    });
-                    showToast("Email Settings Saved! 📧");
-                } catch(e) {
-                    alert("Error saving env settings");
-                }
+                document.getElementById('runtime-form').requestSubmit();
             }
 
             async function migrateCameraData() {
@@ -3443,6 +3450,8 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
     </body>
     </html>
     """
+    html_content = html_content.replace('__RUNTIME_SETTINGS__',
+        (Path(APP_DIR) / 'ui' / 'settings.html').read_text(encoding='utf-8'))
     return html_content
 
 @app.get("/gallery", response_class=HTMLResponse)
@@ -4916,9 +4925,9 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
     html_content = html_content.replace("__USERNAME__", html.escape(principal.get("username", "unknown")))
     html_content = html_content.replace("__ROLE__", html.escape(principal.get("role", "user")))
     html_content = html_content.replace("__IS_ADMIN__", is_admin_str)
-    admin_link = ""
+    admin_link = '<a class="action-link secondary" href="/map">カメラ地図</a>'
     if principal.get("role") == "admin":
-        admin_link = '<a class="action-link secondary" href="/admin">Admin Settings</a>'
+        admin_link += '<a class="action-link secondary" href="/admin">Admin Settings</a>'
     html_content = html_content.replace("__ADMIN_LINK__", admin_link)
     return html_content
 
@@ -4928,7 +4937,20 @@ except ImportError:
     from observations import install_observation_routes
 
 install_observation_routes(app, EVENT_METADATA_DIR, verify_credentials, verify_admin,
-                           security, get_optional_principal)
+                           security, get_optional_principal, notification_job=delivery_store.job)
+
+try:
+    from .runtime_settings import install_settings_routes
+except ImportError:
+    from runtime_settings import install_settings_routes
+install_settings_routes(app, Path(APP_DIR) / '.env', verify_admin)
+
+try:
+    from .camera_map import install_map_routes
+except ImportError:
+    from camera_map import install_map_routes
+install_map_routes(app, EVENT_METADATA_DIR, get_available_camera_ids, verify_credentials,
+                   verify_admin, security, get_optional_principal)
 
 if __name__ == "__main__":
     import uvicorn
