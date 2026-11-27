@@ -29,6 +29,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pipeline_common import (Store, worker, receive_file, validate_jpeg, image_identity,
                              InvalidUpload, ReceiptConflict, StorageFull, sync_directory)
+try:
+    from .species_jobs import enqueue_classification, supervise_worker, enabled as species_enabled
+except ImportError:
+    from species_jobs import enqueue_classification, supervise_worker, enabled as species_enabled
 
 # Load environment variables
 load_dotenv()
@@ -644,6 +648,7 @@ def build_event_metadata_payload(camera_id: str, event_id: str) -> dict | None:
         "best_image": best_image if "/" in best_image else f"{camera_id}/{os.path.basename(best_image)}",
         "images": [path if "/" in path else f"{camera_id}/{path}" for path in selected_images],
         "image_summaries": normalized_summaries or existing_metadata.get("image_summaries", {}),
+        "speciesnet": existing_metadata.get("speciesnet", {}),
         "has_video": bool(video_paths),
         "cycle_time": cycle_time,
         "updated_at": datetime.now().isoformat(),
@@ -748,11 +753,16 @@ def reprocess_event_cycle(camera_id: str, event_id: str) -> bool:
         "best_image": f"{camera_id}/{best_data['filename']}",
         "images": [f"{camera_id}/{item['filename']}" for item in analyzed_results],
         "image_summaries": {item['filename']: item.get("summary_text", "") for item in analyzed_results},
+        "detections": {item['filename']: item.get("detections", []) for item in analyzed_results},
+        "speciesnet": {item['filename']: item.get("speciesnet", {}) for item in analyzed_results},
         "has_video": len(get_video_relpaths_for_event(camera_id, event_id)) > 0,
         "cycle_time": cycle_time,
         "updated_at": datetime.now().isoformat(),
     }
     save_event_metadata(camera_id, event_id, payload)
+    for item in analyzed_results:
+        enqueue_classification(delivery_store, camera_id, event_id,
+                               resolve_image_path(UPLOAD_DIR, f"{camera_id}/{item['filename']}"), item)
     return True
 
 
@@ -1197,6 +1207,7 @@ class CycleManager:
                 "images": [f"{camera_id}/{f['filename']}" for f in files],
                 "image_summaries": {f['filename']: f.get("summary_text", "") for f in files},
                 "detections": {f['filename']: f.get("detections", []) for f in files},
+                "speciesnet": {f['filename']: f.get("speciesnet", {}) for f in files},
                 "has_video": len(get_video_relpaths_for_event(camera_id, cycle_id)) > 0,
                 "cycle_time": cycle_time,
                 "temperature": temperature,
@@ -1273,6 +1284,9 @@ async def aggregate_cloud_cycle(payload):
                          'inference_duration': r['result']['inference_ms']/1000} for r in rows]}
     await cycle_manager.process_cycle(files[0]['event_id'], data)
     for row in rows:
+        result = row['result']
+        await asyncio.to_thread(enqueue_classification, delivery_store, result['camera_id'],
+                                result['event_id'], row['path'], result)
         await asyncio.to_thread(delivery_store.terminal, row['key'])
 
 
@@ -1292,6 +1306,7 @@ async def startup_event():
         asyncio.create_task(worker(delivery_store, 'infer', infer_received_image)),
         asyncio.create_task(worker(delivery_store, 'aggregate', aggregate_cloud_cycle)),
         asyncio.create_task(worker(delivery_store, 'notify', notify_cloud_cycle)),
+        asyncio.create_task(supervise_worker(delivery_store.path, EVENT_METADATA_DIR)),
         asyncio.create_task(schedule_cloud_cycles())])
 
 
@@ -1339,7 +1354,9 @@ _model_lock = threading.Lock()
 def analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dict:
     # Legacy maintenance and durable inference can both use the same model.
     with _model_lock:
-        return _analyze_image_for_cycle(image_path, filename, source)
+        result = _analyze_image_for_cycle(image_path, filename, source)
+    result['speciesnet'] = {'status': 'pending' if species_enabled() else 'disabled', 'detections': []}
+    return result
 
 
 def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dict:
@@ -1381,6 +1398,7 @@ def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dic
             ]
             detections.append({
                 "category": str(cls),
+                "label": str(label),
                 "conf": round(conf, 4),
                 "bbox": bbox
             })

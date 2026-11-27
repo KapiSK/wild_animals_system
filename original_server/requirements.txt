@@ -7,3 +7,4 @@ python-dotenv
 aiosmtplib
 requests
 httpx
+speciesnet==5.0.6

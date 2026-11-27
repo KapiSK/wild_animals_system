@@ -13,6 +13,12 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, field_validator
+try:
+    from .species_classifier import accepted_species
+    from .species_jobs import read_results
+except ImportError:
+    from species_classifier import accepted_species
+    from species_jobs import read_results
 
 JST = timezone(timedelta(hours=9))
 UNKNOWN = "未分類の動物"
@@ -54,7 +60,7 @@ class Observations:
     def annotation_path(self, camera, event):
         return self.annotation_dir / self.valid_id(camera) / (self.valid_id(event) + ".json")
 
-    def read(self, principal):
+    def read(self, principal, include_ai=True):
         rows = []
         skipped = 0
         allowed = set(principal.get("allowed_cameras") or [])
@@ -70,11 +76,17 @@ class Observations:
                 if not isinstance(labels, list):
                     raise ValueError("Invalid labels")
                 animal = bool(annotation.species) or any(str(label).lower() in ("animal", "animals", "動物") for label in labels)
+                predictions = dict(meta.get("speciesnet") or {})
+                predictions.update(read_results(self.metadata_dir, camera, event))
+                ai_species = accepted_species({'speciesnet': predictions})
+                effective_species = annotation.species or (ai_species if include_ai else [])
                 # One row per camera/event, never one row per frame or bounding box.
                 when = event_time(meta.get("cycle_time"))
                 rows.append({"camera_id": camera, "event_id": event,
                              "time": when.isoformat() if when else None,
-                             "animal": animal, "species": annotation.species or ([UNKNOWN] if animal else []),
+                             "animal": animal, "species": effective_species or ([UNKNOWN] if animal else []),
+                             "species_source": "manual" if annotation.species else "ai" if include_ai and ai_species else "unknown",
+                             "ai_species": ai_species, "speciesnet": predictions,
                              "reviewed": bool(annotation.species), "note": annotation.note})
             except (OSError, ValueError, TypeError, AttributeError, HTTPException):
                 skipped += 1
@@ -131,7 +143,8 @@ def summarize(rows, start=None, end=None, camera="", species=""):
         return [{"label": key, "count": value} for key, value in counts.most_common()]
     return {"summary": {"events": len(selected), "animal_events": len(animals),
                          "species": len(set(species_counts) - {UNKNOWN}), "cameras": len(cameras),
-                         "unclassified": sum(not r["reviewed"] for r in animals),
+                         "unclassified": sum(UNKNOWN in r["species"] for r in animals),
+                         "ai_events": sum(r.get("species_source") == "ai" for r in animals),
                          "unknown_time": sum(r["time"] is None for r in selected)},
             "species": ranking(species_counts), "cameras": ranking(cameras),
             "daily": [{"label": key, "count": daily[key]} for key in sorted(daily)],
@@ -149,8 +162,9 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
     store = Observations(metadata_dir, Path(metadata_dir).parent / "observation_annotations")
 
     def query(start: date | None = None, end: date | None = None, camera: str = "", species: str = "",
+              include_ai: bool = True,
               principal: dict = Depends(verify_credentials)):
-        rows, skipped = store.read(principal)
+        rows, skipped = store.read(principal, include_ai=include_ai)
         result = summarize(rows, start, end, camera, species)
         result["options"] = {"cameras": sorted({r["camera_id"] for r in rows}),
                              "species": sorted({s for r in rows for s in r["species"]})}
@@ -175,10 +189,11 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
     def export(result=Depends(query)):
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-        writer.writerow(["地点（カメラID）", "イベントID", "日時（JST）", "動物あり", "動物種", "種名確認済み", "メモ"])
+        writer.writerow(["地点（カメラID）", "イベントID", "日時（JST）", "動物あり", "動物種", "種名確認済み", "分類元", "AI推定種", "メモ"])
         for row in result["events"]:
             writer.writerow([csv_cell(row[key]) for key in ("camera_id", "event_id", "time", "animal")] +
-                            [csv_cell(" / ".join(row["species"])), row["reviewed"], csv_cell(row["note"])])
+                            [csv_cell(" / ".join(row["species"])), row["reviewed"], row["species_source"],
+                             csv_cell(" / ".join(row["ai_species"])), csv_cell(row["note"])])
         return Response("\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="wildlife-observations.csv"'})
 

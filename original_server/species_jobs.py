@@ -1,0 +1,124 @@
+"""Durable species jobs and isolated worker supervision (no ML imports)."""
+import asyncio
+import hashlib
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+logger = logging.getLogger(__name__)
+
+
+def enabled():
+    return os.getenv('SPECIESNET_ENABLED', 'true').lower() in ('1', 'true', 'yes')
+
+
+def safe_id(value):
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', value):
+        raise ValueError('Invalid camera/event ID')
+    return value
+
+
+def result_directory(metadata_dir, camera, event):
+    return Path(metadata_dir).parent / 'speciesnet_results' / safe_id(camera) / safe_id(event)
+
+
+def read_results(metadata_dir, camera, event):
+    results = {}
+    for path in result_directory(metadata_dir, camera, event).glob('*.json'):
+        data = json.loads(path.read_text(encoding='utf-8'))
+        results[data['filename']] = data['result']
+    return results
+
+
+def write_result(metadata_dir, payload, result):
+    directory = result_directory(metadata_dir, payload['camera_id'], payload['event_id'])
+    directory.mkdir(parents=True, exist_ok=True)
+    name = hashlib.sha256(payload['filename'].encode()).hexdigest() + '.json'
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=directory,
+                                         suffix='.tmp', delete=False) as handle:
+            temporary = Path(handle.name)
+            json.dump({'filename': payload['filename'], 'result': result}, handle, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, directory / name)
+        if os.name != 'nt':
+            fd = os.open(str(directory), os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def enqueue_classification(store, camera, event, image_path, result):
+    if not enabled() or result.get('speciesnet', {}).get('status') in ('ok', 'no_animals'):
+        return
+    identity = '\0'.join((camera, event, result['filename']))
+    key = 'species:' + hashlib.sha256(identity.encode()).hexdigest()
+    store.enqueue(key, 'species', {
+        'camera_id': safe_id(camera), 'event_id': safe_id(event),
+        'filename': result['filename'], 'path': str(Path(image_path).resolve()),
+        'detections': result.get('detections', [])})
+
+
+async def classify_job(metadata_dir, payload, classifier):
+    metadata = Path(metadata_dir) / safe_id(payload['camera_id']) / (safe_id(payload['event_id']) + '.json')
+    if not metadata.is_file():
+        # Event deleted while waiting; never recreate it.
+        return
+    if not Path(payload['path']).is_file():
+        await asyncio.to_thread(write_result, metadata_dir, payload,
+                                {'status': 'error', 'error': 'source_image_missing', 'detections': []})
+        return
+    result = await asyncio.to_thread(classifier.classify, payload['path'], payload['detections'])
+    if not metadata.is_file():
+        return
+    await asyncio.to_thread(write_result, metadata_dir, payload, result)
+    if result['status'] == 'error':
+        # Shared durable worker renews leases and retries with exponential backoff.
+        raise RuntimeError('SpeciesNet: ' + result.get('error', 'classification_failed'))
+
+
+async def supervise_worker(database, metadata_dir):
+    """One CPU-limited child per server process; never import server.py in child."""
+    if not enabled():
+        return
+    environment = os.environ.copy()
+    threads = int(environment.get('SPECIESNET_CPU_THREADS', '1'))
+    if threads < 1:
+        raise ValueError('SPECIESNET_CPU_THREADS must be positive')
+    for name in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
+        environment[name] = str(threads)
+    options = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+    while True:
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, str(Path(__file__).with_name('species_worker.py')),
+                '--database', str(Path(database).resolve()), '--metadata-dir', str(Path(metadata_dir).resolve()),
+                env=environment, **options)
+            logger.info('SpeciesNet worker started (pid=%s)', process.pid)
+            code = await process.wait()
+            logger.error('SpeciesNet worker exited (%s); restarting', code)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception('Unable to start SpeciesNet worker; retrying')
+        finally:
+            if process is not None and process.returncode is None:
+                process.terminate()
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    process.kill()
+                    await process.wait()
+        await asyncio.sleep(5)

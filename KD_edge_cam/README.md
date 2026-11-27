@@ -1,5 +1,7 @@
 # KD_edge_cam 機能整理
 
+PIC16LF18313 + EKMC2606812Kによる感度調整対応版は [アナログPIR版](../KD_edge_cam_analog/README.md) を参照。各マイコンの役割、配線、PICのビルド手順をまとめている。
+
 PIC12F629とPaPIRsのHIGH割合判定を単体で試す場合は [PIC単体テスト](pic/pir_ratio_test/README.md) を参照。本番のPIC電源制御とは別ファームウェア。
 
 連携先は `KD_pi_server`、カメラからの転送方式はSFTP。

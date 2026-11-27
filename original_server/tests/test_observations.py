@@ -63,6 +63,26 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(data["summary"]["unknown_time"], 1)
         self.assertEqual(sum(r["count"] for r in data["hourly"]), 2)
 
+    def test_ai_manual_precedence_filtering_and_csv(self):
+        ai = {"status": "ok", "detections": [{"accepted": True,
+              "candidates": [{"name": "ニホンジカ", "score": .9}]}]}
+        self.event("A", "one", "2026/11/01 03:15:00", ["animal"], speciesnet={"frame1": ai, "frame2": ai})
+        data = self.get("?species=ニホンジカ")
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(data["events"][0]["species_source"], "ai")
+        self.assertFalse(data["events"][0]["reviewed"])
+        self.assertEqual(data["summary"]["ai_events"], 1)
+        self.assertEqual(self.get("?include_ai=false&species=ニホンジカ")["total"], 0)
+        self.store.save("A", "one", Annotation(species=["イノシシ"]), "admin")
+        row = self.get("?species=イノシシ")["events"][0]
+        self.assertEqual(row["species_source"], "manual")
+        self.assertEqual(row["ai_species"], ["ニホンジカ"])
+        csv_text = self.client.get("/api/statistics/export?species=イノシシ", headers=self.headers).text
+        self.assertIn("manual", csv_text)
+        self.assertIn("ニホンジカ", csv_text)
+        self.store.save("A", "one", Annotation(), "admin")
+        self.assertEqual(self.get("?species=ニホンジカ")["total"], 1)
+
     def test_camera_permissions_cover_options_counts_export(self):
         headers = {"x-test-role": "user"}
         data = self.get(headers=headers)
