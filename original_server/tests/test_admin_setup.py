@@ -74,7 +74,7 @@ class AdminSetupTests(unittest.TestCase):
             APP_DIR=str(Path(__file__).parents[1]))
         page = asyncio.run(function('admin_dashboard', namespace)(None, None))
         self.assertNotIn('__RUNTIME_SETTINGS__', page)
-        for element in ('runtime-form', 'setup-test-send', 'access-setup', 'mapping-body'):
+        for element in ('runtime-form', 'setup-test-send', 'access-setup', 'camera-registered'):
             self.assertIn(f'id="{element}"', page)
 
 

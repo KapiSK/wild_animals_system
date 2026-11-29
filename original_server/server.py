@@ -2274,15 +2274,16 @@ async def get_mapping(admin: dict = Depends(verify_admin)):
 
 @app.post("/api/config/mapping")
 async def update_mapping(mapping: dict, admin: dict = Depends(verify_admin)):
+    from original_server.camera_registration import save_mapping
     try:
-        # MAC_MAPPING_FILE を更新するのみとし、既存フォルダのリネーム・移動は行わない
-        # （KD5->KD7へ変更した場合、過去のKD5画像はそのまま維持され、新規分からKD7となる）
-        with open(MAC_MAPPING_FILE, 'w', encoding="utf-8") as f:
-            json.dump(mapping, f, indent=4)
+        save_mapping(MAC_MAPPING_FILE, mapping)
         return {"status": "ok"}
-    except Exception as e:
-        logger.error(f"Failed to update mapping: {e}")
-        return {"status": "error", "message": str(e)}
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    except OSError:
+        logger.exception("Failed to update camera mapping")
+        raise HTTPException(500, "登録を保存できません。サーバーの書き込み権限を確認してください。") from None
+
 
 @app.get("/api/config/env")
 async def get_env(admin: dict = Depends(verify_admin)):
@@ -2798,40 +2799,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                 </a>
                 <a class="btn btn-danger" href="/logout" style="text-decoration:none;">ログアウト</a>
             </div>
-            <div class="glass-card">
-                <div class="card-header">
-                    <h2 id="camera-setup">カメラの登録・表示名</h2>
-                </div>
-                <div id="unmapped-add-rows-container">
-                    <!-- Loaded via JS for new cameras -->
-                </div>
-
-                <div class="add-row">
-                    <div class="form-group" style="margin-bottom:0">
-                        <label>カメラID（現在のフォルダー名／MAC）</label>
-                        <input type="text" id="new-mac" placeholder="Manual entry...">
-                    </div>
-                    <div class="form-group" style="margin-bottom:0">
-                        <label>登録するID</label>
-                        <input type="text" id="new-id" placeholder="ex: CAM_01">
-                    </div>
-                    <button class="btn" onclick="addMapping()">追加</button>
-                </div>
-
-                <table>
-                    <thead>
-                        <tr>
-                            <th>カメラ識別子</th>
-                            <th>表示ID</th>
-                            <th>通知先リスト</th>
-                            <th style="text-align: right">操作</th>
-                        </tr>
-                    </thead>
-                    <tbody id="mapping-body">
-                        <!-- Loaded via JS -->
-                    </tbody>
-                </table>
-            </div>
+            __CAMERA_REGISTRATION__
 
             <div class="glass-card">
                 <div class="card-header">
@@ -2944,7 +2912,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                     currentMapping = await mapRes.json();
                     renderMapping();
 
-                    await fetchUnmapped();
+
 
                     const mlRes = await fetch('/api/config/mailing_lists');
                     currentMailingLists = await mlRes.json();
@@ -2967,116 +2935,8 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                 }
             }
 
-            async function fetchUnmapped() {
-                try {
-                    const res = await fetch('/api/config/unmapped_cameras');
-                    const data = await res.json();
-                    if (data.status === 'ok' && data.unmapped) {
-                        renderUnmappedRows(data.unmapped);
-                    }
-                } catch(e) {
-                    console.error("Error fetching unmapped cameras", e);
-                }
-            }
-
-            function renderUnmappedRows(unmappedList) {
-                const container = document.getElementById('unmapped-add-rows-container');
-                if (!container) return;
-                container.innerHTML = '';
-                
-                unmappedList.forEach(mac => {
-                    const row = document.createElement('div');
-                    row.className = 'add-row unmapped-highlight';
-                    row.id = `unmapped-row-${mac}`;
-                    row.innerHTML = `
-                        <div class="form-group" style="margin-bottom:0">
-                            <label>Unmapped Camera Detected 👇</label>
-                            <input type="text" value="${mac}" readonly style="background: rgba(254, 215, 215, 0.5); border-color: #fc8181; color: #c53030; font-weight: 600; cursor: not-allowed;">
-                        </div>
-                        <div class="form-group" style="margin-bottom:0">
-                            <label>Enter Assigned ID</label>
-                            <input type="text" id="new-id-${mac}" placeholder="Type name here & press Register">
-                        </div>
-                        <div style="display:flex; gap:8px;">
-                            <button class="btn" style="background: #e53e3e; flex:1;" onclick="addUnmappedMapping('${mac}')">+ Register</button>
-                            <button class="btn btn-danger" style="padding: 8px 10px;" title="フォルダごと削除" onclick="deleteUnmappedFolder('${mac}')">🗑</button>
-                        </div>
-                    `;
-                    container.appendChild(row);
-                });
-            }
-
-            function addUnmappedMapping(mac) {
-                const idInput = document.getElementById(`new-id-${mac}`);
-                if (!idInput) return;
-                const newId = idInput.value.trim();
-                if (!newId) return;
-                
-                currentMapping[mac] = newId;
-                saveMappingToServer().then(() => {
-                    renderMapping();
-                    fetchUnmapped();
-                });
-            }
-
-            async function deleteUnmappedFolder(mac) {
-                if (!confirm(`「${mac}」のカメラフォルダとすべての画像を削除しますか？\n\nこの操作は取り消せません。`)) return;
-                try {
-                    const res = await fetch(`/api/config/camera_folder/${encodeURIComponent(mac)}`, {
-                        method: 'DELETE'
-                    });
-                    const data = await res.json();
-                    if (data.status === 'ok') {
-                        showToast(`「${mac}」フォルダを削除しました 🗑`);
-                        fetchUnmapped();
-                    } else {
-                        alert('削除に失敗しました: ' + (data.message || data.status));
-                    }
-                } catch(e) {
-                    alert('通信エラーが発生しました');
-                }
-            }
-
             function renderMapping() {
-                const tbody = document.getElementById('mapping-body');
-                tbody.innerHTML = '';
-                const listNames = Object.keys(currentMailingLists);
-                for (const [mac, id] of Object.entries(currentMapping)) {
-                    const selectedList = currentCameraAlert[id] || '';
-                    const optionsHtml = `<option value="">デフォルト (Default)</option>` +
-                        `<option value="__NONE__" ${selectedList === '__NONE__' ? 'selected' : ''}>送信しない (Do Not Send)</option>` +
-                        listNames.map(n => `<option value="${n}" ${n === selectedList ? 'selected' : ''}>${n}</option>`).join('');
-                    const tr = document.createElement('tr');
-                    tr.className = 'row-item';
-                    tr.innerHTML = `
-                        <td>${mac}</td>
-                        <td>
-                            <input type="text" value="${id}" class="inline-edit-input" onchange="updateInlineMapping('${mac}', this.value)" title="タイプしてEnterで保存">
-                        </td>
-                        <td>
-                            <select class="inline-edit-input" style="color:#1e293b;" onchange="updateCameraAlert('${id}', this.value)">
-                                ${optionsHtml}
-                            </select>
-                        </td>
-                        <td style="text-align: right">
-                            <button class="btn btn-danger" style="padding: 6px 12px; font-size: 0.85rem;" onclick="deleteMapping('${mac}')">Delete</button>
-                        </td>
-                    `;
-                    tbody.appendChild(tr);
-                }
-            }
-
-            function updateCameraAlert(camId, listName) {
-                if (listName) {
-                    currentCameraAlert[camId] = listName;
-                } else {
-                    delete currentCameraAlert[camId];
-                }
-                fetch('/api/config/camera_alert', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(currentCameraAlert)
-                }).then(() => showToast('通知先を更新しました 📧'));
+                window.dispatchEvent(new Event('camera-config-changed'));
             }
 
             function renderMailingLists() {
@@ -3353,50 +3213,6 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                 showToast('リストを削除しました');
             }
 
-            function updateInlineMapping(mac, newId) {
-                newId = newId.trim();
-                if (!newId) return;
-                currentMapping[mac] = newId;
-                saveMappingToServer();
-            }
-
-            async function saveMappingToServer() {
-                try {
-                    await fetch('/api/config/mapping', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify(currentMapping)
-                    });
-                    showToast("Camera Mapping Updated! 📸");
-                } catch(e) {
-                    alert("Error saving mapping");
-                }
-            }
-
-            function addMapping() {
-                const mac = document.getElementById('new-mac').value.trim();
-                const id = document.getElementById('new-id').value.trim();
-                if (!mac || !id) return;
-                
-                currentMapping[mac] = id;
-                document.getElementById('new-mac').value = '';
-                document.getElementById('new-id').value = '';
-                saveMappingToServer().then(() => {
-                    renderMapping();
-                    fetchUnmapped();
-                });
-            }
-
-            function deleteMapping(mac) {
-                const displayId = currentMapping[mac] || mac;
-                if (!confirm(`「${mac}」→「${displayId}」のマッピングを削除しますか？\n\n※ 画像フォルダ自体は削除されません。`)) return;
-                delete currentMapping[mac];
-                saveMappingToServer().then(() => {
-                    renderMapping();
-                    fetchUnmapped();
-                });
-            }
-
             async function saveEnv() {
                 document.getElementById('runtime-form').requestSubmit();
             }
@@ -3453,6 +3269,8 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
     </body>
     </html>
     """
+    html_content = html_content.replace('__CAMERA_REGISTRATION__',
+        (Path(APP_DIR) / 'ui' / 'camera_registration.html').read_text(encoding='utf-8'))
     html_content = html_content.replace('__RUNTIME_SETTINGS__',
         (Path(APP_DIR) / 'ui' / 'settings.html').read_text(encoding='utf-8'))
     from original_server.ui_layout import layout

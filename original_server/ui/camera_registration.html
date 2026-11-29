@@ -1,0 +1,29 @@
+<section class="glass-card" id="camera-setup">
+ <h2>カメラの登録・管理</h2>
+ <p class="setup-help">送信元を選び、管理用IDとカメラ名を登録します。位置と通知先もここで設定できます。</p>
+ <p id="camera-registration-status" role="status" aria-live="polite">読み込み中…</p>
+ <div class="setup-actions"><button type="button" id="camera-new">カメラを追加</button><button type="button" id="camera-reload">一覧を更新</button></div>
+ <h3>未登録のカメラ</h3><div id="camera-discovered" class="setup-grid"></div>
+ <form id="camera-form" hidden>
+  <fieldset id="camera-fields" class="setup-fields">
+   <h3 id="camera-form-title">カメラを登録</h3>
+   <div class="setup-grid">
+    <label>送信元ID<input id="camera-source" required maxlength="128" placeholder="受信したID／MACアドレス"><small>エッジが送信する識別子です。</small></label>
+    <label>管理用ID<input id="camera-id" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" placeholder="CAM_001"><small>半角英数字・ハイフン・アンダースコア。登録後は固定です。</small></label>
+    <label>カメラ名<input id="camera-name" maxlength="80" placeholder="北側の林道"><small>後から変更できます。</small></label>
+    <label>通知先<select id="camera-alert"></select></label>
+   </div>
+   <h3>設置位置（任意）</h3><p class="setup-help">地図をクリックするか、緯度・経度を入力してください。保存するまで反映されません。</p>
+   <div id="camera-register-map" style="height:280px;position:relative;z-index:0;border-radius:12px"></div>
+   <p id="camera-map-hint" class="setup-help"></p>
+   <div class="setup-grid"><label>緯度<input id="camera-lat" type="number" step="any" min="-90" max="90"></label><label>経度<input id="camera-lon" type="number" step="any" min="-180" max="180"></label></div>
+   <label>位置メモ<textarea id="camera-note" maxlength="500" rows="2" style="width:100%"></textarea></label>
+   <div class="setup-actions"><button type="button" id="camera-clear-position">座標を空欄にする</button><button type="submit" class="primary" id="camera-save">登録</button><button type="button" id="camera-cancel">キャンセル</button></div>
+  </fieldset>
+ </form>
+ <h3>登録済み</h3><div id="camera-registered" class="setup-grid"></div>
+ <p class="setup-help">登録解除は送信元と管理用IDの対応だけを解除します。画像・位置・通知設定は残ります。再受信すると送信元IDで保存されます。</p>
+</section>
+<link rel="stylesheet" href="/map-assets/leaflet.css">
+<script src="/map-assets/leaflet.js" defer></script>
+<script src="/ui-assets/camera_registration.js" defer></script>

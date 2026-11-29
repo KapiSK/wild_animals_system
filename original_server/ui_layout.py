@@ -13,6 +13,6 @@ def layout(document, page, admin=False):
 def install_ui_routes(app):
     @app.get('/ui-assets/{filename}')
     def asset(filename: str):
-        if filename not in ('common.css', 'common.js'):
+        if filename not in ('common.css', 'common.js', 'camera_registration.js'):
             raise HTTPException(404)
         return FileResponse(Path(__file__).parent / 'ui' / filename)
