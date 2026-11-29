@@ -8,8 +8,8 @@
 
 .event-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.event-card{border:1px solid var(--line);border-radius:10px;overflow:hidden}.event-card img{width:100%;height:190px;object-fit:cover;background:var(--bg)}.event-content{padding:16px}.event-content h3{margin:0;font-size:17px}.event-content .actions{display:flex;gap:12px;margin-top:14px;align-items:center;flex-wrap:wrap}.pipeline{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.pipeline span{font-size:13px;border:1px solid var(--line);padding:3px 7px;border-radius:6px}.pipeline .problem{color:#b74225}.events-panel{margin:20px 0 24px}.quick{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.quick label{display:flex;gap:8px;align-items:center}.quick input{width:auto;margin:0}dialog{width:min(920px,calc(100vw - 32px));max-height:90vh;overflow:auto}.review-layout{display:grid;grid-template-columns:1.1fr 1fr;gap:24px}.review-images img{width:100%;max-height:360px;object-fit:contain;background:var(--bg)}.review-thumbs{display:flex;gap:8px;overflow:auto;margin:12px 0}.review-thumbs button{padding:3px;flex:0 0 80px}.review-thumbs img{height:65px;object-fit:cover}.species-shortcuts{display:flex;gap:6px;flex-wrap:wrap}.species-shortcuts button{padding:5px 9px;font-size:14px}.event-card details{margin-top:8px}.review-image-link{display:block;margin-top:8px}@media(max-width:1000px){.event-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.event-grid,.review-layout{grid-template-columns:1fr}}
 </style>
-</head>
-<body>
+<link rel="stylesheet" href="/ui-assets/common.css"><script src="/ui-assets/common.js" defer></script></head>
+<body class="app-page" data-page="dashboard">
 <header><div><strong>WILD ANIMALS</strong><small>野生動物観測ポータル</small></div><nav aria-label="メイン"><a href="/dashboard" aria-current="page">統計</a><a href="/gallery">画像・動画</a><a href="/map">カメラ地図</a><a id="admin" href="/admin" hidden>管理設定</a><a href="/logout">ログアウト</a></nav></header>
 <main>
 <div class="intro"><div><div class="eyebrow">OBSERVATION OVERVIEW</div><h1>動物の動きを、データから。</h1><p>いつ、どこで、どの動物が観測されたかを確認できます。</p></div><button id="refresh">最新の情報に更新</button></div>

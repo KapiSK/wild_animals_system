@@ -2086,7 +2086,7 @@ async def event_detail_by_cycle(
     
     def build_thumbs_html(image_list, source):
         if not image_list:
-            return '<div class="empty-video" style="min-height:140px;">No images available.</div>'
+            return '<div class="empty-video" style="min-height:140px;">画像はありません。</div>'
         html = ""
         for rel in image_list:
             file_label = os.path.basename(rel)
@@ -2107,7 +2107,7 @@ async def event_detail_by_cycle(
     raw_thumbs_html = build_thumbs_html(related_raw, "raw")
 
     video_block = """
-        <div class="empty-video">No related video yet.</div>
+        <div class="empty-video">関連する動画はありません。</div>
     """
     if primary_video:
         video_block = f"""
@@ -2116,7 +2116,7 @@ async def event_detail_by_cycle(
                 Your browser cannot play this video.
             </video>
             <div style="text-align:center; margin-top:10px;">
-                <a class="download-link" href="/videos/{primary_video}" target="_blank">Download video</a>
+                <a class="download-link" href="/videos/{primary_video}" target="_blank">動画をダウンロード</a>
             </div>
         """
 
@@ -2183,25 +2183,25 @@ async def event_detail_by_cycle(
             </div>
             
             <div class="meta">
-                <div class="meta-card"><span class="meta-label">Camera ID</span><span class="meta-value">{camera_id}</span></div>
-                <div class="meta-card"><span class="meta-label">Event ID</span><span class="meta-value">{event_id}</span></div>
-                <div class="meta-card"><span class="meta-label">Detected At</span><span class="meta-value">{cycle_time or '-'}</span></div>
-                <div class="meta-card"><span class="meta-label">Detected Labels</span><span class="meta-value">{labels_text}</span></div>
-                <div class="meta-card"><span class="meta-label">Detected Images</span><span class="meta-value">{detected_count}</span></div>
+                <div class="meta-card"><span class="meta-label">カメラID</span><span class="meta-value">{camera_id}</span></div>
+                <div class="meta-card"><span class="meta-label">イベントID</span><span class="meta-value">{event_id}</span></div>
+                <div class="meta-card"><span class="meta-label">観測日時</span><span class="meta-value">{cycle_time or '-'}</span></div>
+                <div class="meta-card"><span class="meta-label">検出対象</span><span class="meta-value">{labels_text}</span></div>
+                <div class="meta-card"><span class="meta-label">検出した画像数</span><span class="meta-value">{detected_count}</span></div>
             </div>
             
             <section class="panel">
-                <h2>Event Video</h2>
+                <h2>イベント動画</h2>
                 {video_block}
             </section>
             
             <div class="grid-container">
                 <section class="panel">
-                    <h2>Processed Images (With Box)</h2>
+                    <h2>検出枠付きの画像</h2>
                     <div class="thumbs">{processed_thumbs_html}</div>
                 </section>
                 <section class="panel">
-                    <h2>Raw Images (No Box)</h2>
+                    <h2>元の画像</h2>
                     <div class="thumbs">{raw_thumbs_html}</div>
                 </section>
             </div>
@@ -2222,7 +2222,8 @@ async def event_detail_by_cycle(
     </body>
     </html>
     """
-    return html_content
+    from original_server.ui_layout import layout
+    return layout(html_content, 'event', principal.get('role') == 'admin')
 
 
 @app.get("/api/config/unmapped_cameras")
@@ -2480,13 +2481,13 @@ async def login_page(request: Request):
     if session_principal:
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
 
-    return """
+    html_content = """
     <!DOCTYPE html>
     <html lang="ja">
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Login</title>
+        <title>ログイン</title>
         """ + THEME_TOGGLE_SCRIPT + """
         <style>
             body { font-family: 'Inter', 'Segoe UI', sans-serif; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #eef7f1 0%, #d8efe3 100%); color: #234034; }
@@ -2510,31 +2511,34 @@ async def login_page(request: Request):
     <body>
         """ + THEME_TOGGLE_UI + """
         <form class="card" method="post" action="/login">
-            <h1>Wild Animals Login</h1>
+            <h1>ログイン</h1>
             <div style="text-align:center; margin: 0 0 12px 0;">""" + get_env_badge() + """</div>
             <p>管理者または閲覧ユーザとしてログインしてください。</p>
-            <label for="username">User Name</label>
+            <label for="username">ユーザー名</label>
             <input id="username" name="username" type="text" autocomplete="username" required>
-            <label for="password">Password</label>
+            <label for="password">パスワード</label>
             <input id="password" name="password" type="password" autocomplete="current-password" required>
-            <button type="submit">Login</button>
+            <button type="submit">ログイン</button>
         </form>
     </body>
     </html>
     """
+    from original_server.ui_layout import layout
+    return layout(html_content, 'login')
 
 
 @app.post("/login")
 async def login_submit(username: str = Form(...), password: str = Form(...)):
+    from original_server.ui_layout import layout
     principal = authenticate_user(username.strip(), password)
     if not principal:
         return HTMLResponse(
-            """
-            <html><body style="font-family: sans-serif; padding: 24px;">
+            layout("""
+            <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ログインできませんでした</title></head><body><div class="app-error panel">
             <p>ログインに失敗しました。ユーザ名またはパスワードを確認してください。</p>
             <p><a href="/login">ログイン画面へ戻る</a></p>
-            </body></html>
-            """,
+            </div></body></html>
+            """, "login-error"),
             status_code=status.HTTP_401_UNAUTHORIZED
         )
 
@@ -2576,7 +2580,6 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
         <title>System Admin & Settings</title>
         """ + THEME_TOGGLE_SCRIPT + """
         <style>
-            @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&family=Inter:wght@400;500;600&display=swap');
             
             :root {
                 --glass-bg: rgba(255, 255, 255, 0.75);
@@ -2791,9 +2794,9 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
             <div class="page-actions" style="margin-bottom: 30px;">
                 <a class="btn btn-secondary" href="/dashboard" style="text-decoration:none;">観測統計</a>
                 <a class="btn btn-secondary" href="/gallery" style="text-decoration:none; display:inline-flex; align-items:center; gap:8px;">
-                    <span style="font-size:1.2rem;">←</span> Back to Gallery
+                    <span style="font-size:1.2rem;">←</span> 画像・動画
                 </a>
-                <a class="btn btn-danger" href="/logout" style="text-decoration:none;">Logout</a>
+                <a class="btn btn-danger" href="/logout" style="text-decoration:none;">ログアウト</a>
             </div>
             <div class="glass-card">
                 <div class="card-header">
@@ -2805,23 +2808,23 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
 
                 <div class="add-row">
                     <div class="form-group" style="margin-bottom:0">
-                        <label>Camera ID (Current Folder / MAC)</label>
+                        <label>カメラID（現在のフォルダー名／MAC）</label>
                         <input type="text" id="new-mac" placeholder="Manual entry...">
                     </div>
                     <div class="form-group" style="margin-bottom:0">
-                        <label>Assigned ID</label>
+                        <label>登録するID</label>
                         <input type="text" id="new-id" placeholder="ex: CAM_01">
                     </div>
-                    <button class="btn" onclick="addMapping()">+ Add</button>
+                    <button class="btn" onclick="addMapping()">追加</button>
                 </div>
 
                 <table>
                     <thead>
                         <tr>
-                            <th>Hardware MAC</th>
-                            <th>Display ID</th>
-                            <th>Notification List</th>
-                            <th style="text-align: right">Actions</th>
+                            <th>カメラ識別子</th>
+                            <th>表示ID</th>
+                            <th>通知先リスト</th>
+                            <th style="text-align: right">操作</th>
                         </tr>
                     </thead>
                     <tbody id="mapping-body">
@@ -2836,20 +2839,20 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                 </div>
                 <div class="add-row" style="grid-template-columns: 1fr 2fr 1fr;">
                     <div class="form-group" style="margin-bottom:0">
-                        <label>List Name</label>
+                        <label>リスト名</label>
                         <input type="text" id="ml-name" placeholder="e.g. 研究室A">
                     </div>
                     <div class="form-group" style="margin-bottom:0">
-                        <label>Addresses (comma separated)</label>
+                        <label>通知先アドレス（カンマ区切り）</label>
                         <input type="text" id="ml-addresses" placeholder="a@example.com, b@example.com">
                     </div>
-                    <button class="btn" onclick="addMailingList()">+ Add List</button>
+                    <button class="btn" onclick="addMailingList()">リストを追加</button>
                 </div>
                 <table style="margin-top:20px;">
                     <thead><tr>
-                        <th>List Name</th>
-                        <th>Recipients</th>
-                        <th style="text-align:right">Actions</th>
+                        <th>リスト名</th>
+                        <th>通知先</th>
+                        <th style="text-align:right">操作</th>
                     </tr></thead>
                     <tbody id="ml-body"></tbody>
                 </table>
@@ -2867,11 +2870,11 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                 </p>
                 <div class="user-access-form">
                     <div class="form-group" style="margin-bottom:0">
-                        <label>User Name</label>
+                        <label>ユーザー名</label>
                         <input type="text" id="new-user-name" placeholder="viewer01">
                     </div>
                     <div class="form-group" style="margin-bottom:0">
-                        <label>Password</label>
+                        <label>パスワード</label>
                         <input type="password" id="new-user-password" placeholder="password" autocomplete="new-password">
                     </div>
                     <div class="form-group" style="margin-bottom:0">
@@ -2893,7 +2896,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
 
             <div class="glass-card" style="border-top: 4px solid #f59e0b;">
                 <div class="card-header">
-                    <h2>Camera Data Migration (Advanced)</h2>
+                    <h2>カメラデータの移行（保守）</h2>
                 </div>
                 <p style="color: var(--text-sub); margin-top:0; line-height:1.7;">
                     カメラの設置場所変更等により、過去の画像やイベントデータを新しいカメラIDに一括移行します。<br>
@@ -2901,29 +2904,29 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                 </p>
                 <div class="config-grid" style="grid-template-columns: 1fr 1fr 1.5fr auto; align-items: end;">
                     <div class="form-group" style="margin-bottom:0">
-                        <label>Source Camera ID</label>
+                        <label>移行元のカメラID</label>
                         <input type="text" id="migrate-source" placeholder="CAM_01">
                     </div>
                     <div class="form-group" style="margin-bottom:0">
-                        <label>Destination Camera ID</label>
+                        <label>移行先のカメラID</label>
                         <input type="text" id="migrate-dest" placeholder="CAM_02">
                     </div>
                     <div class="form-group" style="margin-bottom:0">
-                        <label>Start Date & Time</label>
+                        <label>開始日時</label>
                         <input type="datetime-local" id="migrate-datetime" step="1">
                     </div>
                     <div class="form-group" style="margin-bottom:0">
-                        <button class="btn btn-danger" onclick="migrateCameraData()" style="padding: 10px 16px;">Migrate Data</button>
+                        <button class="btn btn-danger" onclick="migrateCameraData()" style="padding: 10px 16px;">データを移行</button>
                     </div>
                 </div>
             </div>
 
             <div class="page-actions">
-                <a href="/gallery" class="btn btn-secondary" style="text-decoration:none; display:inline-flex; align-items:center;">Image Gallery</a>
-                <a href="/logout" class="btn btn-danger" style="text-decoration:none; display:inline-flex; align-items:center;">Logout</a>
+                <a href="/gallery" class="btn btn-secondary" style="text-decoration:none; display:inline-flex; align-items:center;">画像・動画</a>
+                <a href="/logout" class="btn btn-danger" style="text-decoration:none; display:inline-flex; align-items:center;">ログアウト</a>
             </div>
 
-            <a href="/gallery" class="nav-link">← Go back to Image Gallery</a>
+            <a href="/gallery" class="nav-link">画像・動画に戻る</a>
         </div>
 
         <div id="toast">✅ Settings saved successfully!</div>
@@ -3233,7 +3236,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
                         </summary>
                         <div class="user-card-body">
                             <div class="user-card-row">
-                                <label>Password</label>
+                                <label>パスワード</label>
                                 <input type="text" value="${info.password || ''}" class="inline-edit-input" onchange="updateUserPassword('${username}', this.value)">
                             </div>
                             <div class="user-card-row">
@@ -3452,7 +3455,8 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
     """
     html_content = html_content.replace('__RUNTIME_SETTINGS__',
         (Path(APP_DIR) / 'ui' / 'settings.html').read_text(encoding='utf-8'))
-    return html_content
+    from original_server.ui_layout import layout
+    return layout(html_content, 'admin', True)
 
 @app.get("/gallery", response_class=HTMLResponse)
 async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(security)):
@@ -3662,15 +3666,15 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
         
         <div class="controls-container">
             <div class="tabs">
-                <button class="tab active" onclick="showTab('processed')">処理済み画像 (Processed)</button>
-                <button class="tab" onclick="showTab('raw')">元画像 (Raw)</button>
+                <button class="tab active" onclick="showTab('processed')">検出枠付きの画像</button>
+                <button class="tab" onclick="showTab('raw')">元の画像</button>
             </div>
             <div class="view-mode-selector">
                 <label for="viewMode">表示形式:</label>
                 <select id="viewMode" onchange="changeViewMode(this.value)">
-                    <option value="grouped">カメラ別 (By Camera)</option>
-                    <option value="flat">全体表示 (All Photos)</option>
-                    <option value="calendar">カレンダー (Calendar)</option>
+                    <option value="grouped">カメラ別</option>
+                    <option value="flat">全体表示</option>
+                    <option value="calendar">カレンダー</option>
                 </select>
             </div>
         </div>
@@ -4929,7 +4933,8 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
     if principal.get("role") == "admin":
         admin_link += '<a class="action-link secondary" href="/admin">Admin Settings</a>'
     html_content = html_content.replace("__ADMIN_LINK__", admin_link)
-    return html_content
+    from original_server.ui_layout import layout
+    return layout(html_content, 'gallery', principal.get('role') == 'admin')
 
 try:
     from .observations import install_observation_routes
@@ -4951,6 +4956,9 @@ except ImportError:
     from camera_map import install_map_routes
 install_map_routes(app, EVENT_METADATA_DIR, get_available_camera_ids, verify_credentials,
                    verify_admin, security, get_optional_principal)
+
+from original_server.ui_layout import install_ui_routes
+install_ui_routes(app)
 
 if __name__ == "__main__":
     import uvicorn

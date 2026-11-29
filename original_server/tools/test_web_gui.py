@@ -39,6 +39,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_request():
             return self.reply(403, {'error': 'ローカルURLからアクセスしてください。'})
+        if self.path in ('/ui-assets/common.css', '/ui-assets/common.js'):
+            path = Path(__file__).parents[1] / 'ui' / self.path.rsplit('/', 1)[-1]
+            return self.reply(200, path.read_bytes(), 'text/css; charset=utf-8' if path.suffix == '.css'
+                              else 'application/javascript; charset=utf-8')
         if self.path != '/':
             return self.reply(404, {'error': 'Not found'})
         self.reply(200, Path(__file__).with_name('test_web_gui.html').read_bytes(),
