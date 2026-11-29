@@ -83,6 +83,23 @@ class ObservationTests(unittest.TestCase):
         self.store.save("A", "one", Annotation(), "admin")
         self.assertEqual(self.get("?species=ニホンジカ")["total"], 1)
 
+    def test_group_query_and_export_preserve_unidentified_species(self):
+        from original_server.species_classifier import SpeciesClassifier
+        result = SpeciesClassifier(runner=lambda *_: [{'classes': [
+            'id;mammalia;artiodactyla;cervidae;;;cervidae family'], 'scores': [.99]}]).classify(
+                'unused', [{'label': 'animal', 'bbox': [0, 0, 1, 1]}])
+        self.event('A', 'one', '2026/11/01 03:15:00', ['animal'], speciesnet={'frame': result})
+        data = self.get('?grouping=group&species=シカ類')
+        self.assertEqual(data['total'], 1)
+        self.assertEqual(data['summary']['unclassified'], 0)
+        self.assertEqual(data['events'][0]['ai_species'], [])
+        self.assertEqual(data['events'][0]['classification_state'], 'group_classified')
+        self.assertEqual(self.get('?grouping=species&species=ニホンジカ')['total'], 0)
+        response = self.client.get('/api/statistics/export?grouping=group&species=シカ類', headers=self.headers)
+        rows = list(csv.DictReader(io.StringIO(response.text.lstrip('\ufeff'))))
+        self.assertEqual(rows[0]['対策グループ'], 'シカ類')
+        self.assertIn('未分類', rows[0]['動物種'])
+
     def test_camera_permissions_cover_options_counts_export(self):
         headers = {"x-test-role": "user"}
         data = self.get(headers=headers)

@@ -553,6 +553,12 @@ def build_event_metadata_map(base_dir: str, files: list) -> dict:
         if key not in metadata_map:
             meta = load_event_metadata(camera_id, event_id)
             if meta:
+                meta = dict(meta)
+                from original_server.taxonomy_groups import event_classification
+                try:
+                    meta['groups'], _ = event_classification(EVENT_METADATA_DIR, camera_id, event_id, meta)
+                except (OSError, ValueError, TypeError):
+                    meta['groups'] = []
                 meta["video_paths"] = get_video_relpaths_for_event(camera_id, event_id)
                 metadata_map[key] = meta
     return metadata_map
@@ -2121,6 +2127,12 @@ async def event_detail_by_cycle(
         """
 
     labels = event_metadata.get("labels", [])
+    from original_server.taxonomy_groups import event_classification, detail_html
+    try:
+        groups, predictions = event_classification(EVENT_METADATA_DIR, camera_id, event_id, event_metadata)
+        classification_html = detail_html(groups, predictions)
+    except (OSError, ValueError, TypeError):
+        classification_html = '<p>分類情報を読み込めませんでした。</p>'
     labels_text = ", ".join(labels) if labels else "none"
     detected_count = event_metadata.get("detected_images_count", 0)
 
@@ -2190,6 +2202,7 @@ async def event_detail_by_cycle(
                 <div class="meta-card"><span class="meta-label">検出した画像数</span><span class="meta-value">{detected_count}</span></div>
             </div>
             
+            {classification_html}
             <section class="panel">
                 <h2>イベント動画</h2>
                 {video_block}
@@ -4091,7 +4104,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                     cycleTimeHtml = `<span style="margin-left: 15px; font-size: 0.9em; color: #4a5568;">🕒 ${meta.cycle_time}</span>`;
                                 }
                                 if (meta.labels && meta.labels.length > 0) {
-                                    labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #fff; background: #e53e3e; padding: 3px 10px; border-radius: 12px; font-weight: bold; letter-spacing: 0.5px;">${meta.labels.join(', ')}</span>`;
+                                    labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #fff; background: #e53e3e; padding: 3px 10px; border-radius: 12px; font-weight: bold; letter-spacing: 0.5px;">${(meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ')}</span>`;
                                 } else {
                                     labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #718096; background: #edf2f7; padding: 3px 10px; border-radius: 12px; font-weight: bold;">No detections</span>`;
                                 }
@@ -4214,7 +4227,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                     const meta = currentMetadata[key];
                                     if (meta.labels && meta.labels.length > 0) {
                                         detectionCount = meta.labels.length;
-                                        labelsStr = meta.labels.join(', ');
+                                        labelsStr = (meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ');
                                         badgeClass = 'labels';
                                     }
                                     break;
@@ -4296,6 +4309,11 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             let currentCalendarDate = new Date();
             let currentSelectedDateKey = null;
 
+            function escapeHtml(value) {
+                const node = document.createElement('span');
+                node.textContent = String(value);
+                return node.innerHTML;
+            }
             function getLabelIcon(labelStr) {
                 const lower = labelStr.toLowerCase();
                 if (lower.includes('person') || lower.includes('human')) return '👤';
@@ -4462,7 +4480,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                     let labelsStr = 'No detections';
                     let badgeClass = 'no-labels';
                     if (target.meta.labels && target.meta.labels.length > 0) {
-                        labelsStr = target.meta.labels.join(', ');
+                        labelsStr = (target.meta.groups?.length?target.meta.groups:target.meta.labels).map(escapeHtml).join(', ');
                         badgeClass = 'labels';
                     }
                     

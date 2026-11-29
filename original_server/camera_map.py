@@ -98,7 +98,7 @@ def install_map_routes(app, metadata_dir, available_cameras, verify_credentials,
                 value, location_error = Location(), True
             row = latest.get(camera)
             cameras.append({'camera_id': camera, **value.model_dump(), 'location_error': location_error,
-                'latest': {key: row[key] for key in ('event_id', 'time', 'species', 'species_source',
+                'latest': {key: row[key] for key in ('event_id', 'time', 'species', 'groups', 'species_source',
                     'classification_state', 'images')} if row else None})
         return JSONResponse({'cameras': cameras, 'can_edit': principal.get('role') == 'admin',
                              'skipped_events': skipped}, headers={'Cache-Control': 'no-store'})

@@ -22,6 +22,8 @@ except ImportError:
     from species_classifier import accepted_species
     from species_jobs import read_results
 
+from original_server.taxonomy_groups import enrich_result, accepted_groups, manual_groups, GROUP_RULE_VERSION
+
 JST = timezone(timedelta(hours=9))
 UNKNOWN = "未分類の動物"
 
@@ -61,6 +63,8 @@ def classification_state(predictions):
         detections = [d for r in results for d in r.get('detections', [])]
         if any(d.get('accepted') for d in detections):
             return 'classified'
+        if any(d.get('group_accepted') for d in detections):
+            return 'group_classified'
         if any('geofence' in d.get('prediction_source', '') for d in detections):
             return 'geofenced'
         if any(d.get('candidates') and not d['candidates'][0].get('is_species') for d in detections):
@@ -130,20 +134,25 @@ class Observations:
                 animal = bool(annotation.species) or any(str(label).lower() in ("animal", "animals", "動物") for label in labels)
                 predictions = dict(meta.get("speciesnet") or {})
                 predictions.update(read_results(self.metadata_dir, camera, event))
+                predictions = {key: enrich_result(value) for key, value in predictions.items()}
+                ai_groups = accepted_groups(predictions)
+                groups = manual_groups(annotation.species) if annotation.species else (ai_groups if include_ai else [])
                 ai_species = accepted_species({'speciesnet': predictions})
                 effective_species = annotation.species or (ai_species if include_ai else [])
                 reviewed = bool(annotation.species) or annotation.review_status != 'auto'
                 if annotation.review_status == 'no_animal':
-                    animal, effective_species = False, []
+                    animal, effective_species, groups = False, [], []
                 elif annotation.review_status == 'unknown':
-                    animal, effective_species = True, []
+                    animal, effective_species, groups = True, [], []
                 # One row per camera/event, never one row per frame or bounding box.
                 when = event_time(meta.get("cycle_time"))
                 rows.append({"camera_id": camera, "event_id": event,
                              "time": when.isoformat() if when else None,
                              "animal": animal, "species": effective_species or ([UNKNOWN] if animal else []),
-                             "species_source": "manual" if reviewed else "ai" if include_ai and ai_species else "unknown",
+                             "species_source": "manual" if reviewed else "ai" if include_ai and (ai_species or ai_groups) else "unknown",
                              "ai_species": ai_species, "speciesnet": predictions,
+                             "groups": groups or ([UNKNOWN] if animal else []), "ai_groups": ai_groups,
+                             "group_rule_version": GROUP_RULE_VERSION,
                              "reviewed": reviewed, "review_status": annotation.review_status,
                              "manual_species": annotation.species, "note": annotation.note,
                              "images": image_urls(meta, camera),
@@ -172,7 +181,9 @@ class Observations:
             os.replace(temporary, destination)
 
 
-def summarize(rows, start=None, end=None, camera="", species=""):
+def summarize(rows, start=None, end=None, camera="", species="", grouping="species"):
+    def labels(row):
+        return row.get("groups", row["species"]) if grouping == "group" else row["species"]
     if start and end and start > end:
         raise HTTPException(400, "開始日は終了日以前にしてください")
     if start and end and (end - start).days > 3660:
@@ -182,7 +193,7 @@ def summarize(rows, start=None, end=None, camera="", species=""):
         when = event_time(row["time"])
         if camera and row["camera_id"] != camera:
             continue
-        if species and species not in row["species"]:
+        if species and species not in labels(row):
             continue
         if (start or end) and not when:
             continue
@@ -192,7 +203,7 @@ def summarize(rows, start=None, end=None, camera="", species=""):
     animals = [r for r in selected if r["animal"]]
     species_counts, cameras, daily, hourly, weekdays = Counter(), Counter(), Counter(), Counter(), Counter()
     for row in animals:
-        species_counts.update(set(row["species"]))
+        species_counts.update(set(labels(row)))
         cameras.update([row["camera_id"]])
         when = event_time(row["time"])
         if when:
@@ -206,7 +217,7 @@ def summarize(rows, start=None, end=None, camera="", species=""):
         return [{"label": key, "count": value} for key, value in counts.most_common()]
     return {"summary": {"events": len(selected), "animal_events": len(animals),
                          "species": len(set(species_counts) - {UNKNOWN}), "cameras": len(cameras),
-                         "unclassified": sum(UNKNOWN in r["species"] for r in animals),
+                         "unclassified": sum(UNKNOWN in labels(r) for r in animals),
                          "ai_events": sum(r.get("species_source") == "ai" for r in animals),
                          "unknown_time": sum(r["time"] is None for r in selected)},
             "species": ranking(species_counts), "cameras": ranking(cameras),
@@ -226,12 +237,13 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
     store = Observations(metadata_dir, Path(metadata_dir).parent / "observation_annotations")
 
     def query(start: date | None = None, end: date | None = None, camera: str = "", species: str = "",
-              include_ai: bool = True,
+              include_ai: bool = True, grouping: Literal["group", "species"] = "species",
               principal: dict = Depends(verify_credentials)):
         rows, skipped = store.read(principal, include_ai=include_ai)
-        result = summarize(rows, start, end, camera, species)
+        result = summarize(rows, start, end, camera, species, grouping)
+        result["grouping"] = grouping
         result["options"] = {"cameras": sorted({r["camera_id"] for r in rows}),
-                             "species": sorted({s for r in rows for s in r["species"]})}
+                             "species": sorted({s for r in rows for s in (r["groups"] if grouping == "group" else r["species"])})}
         result["viewer"] = {"role": principal.get("role"), "username": principal.get("username")}
         result["skipped"] = skipped
         return result
@@ -265,11 +277,12 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
     def export(result=Depends(query)):
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-        writer.writerow(["地点（カメラID）", "イベントID", "日時（JST）", "動物あり", "動物種", "種名確認済み", "分類元", "AI推定種", "メモ"])
+        writer.writerow(["地点（カメラID）", "イベントID", "日時（JST）", "動物あり", "動物種", "種名確認済み", "分類元", "AI推定種", "対策グループ", "グループルール版", "分類詳細（科・種・階級・信頼度・補正前後）", "メモ"])
         for row in result["events"]:
             writer.writerow([csv_cell(row[key]) for key in ("camera_id", "event_id", "time", "animal")] +
                             [csv_cell(" / ".join(row["species"])), row["reviewed"], row["species_source"],
-                             csv_cell(" / ".join(row["ai_species"])), csv_cell(row["note"])])
+                             csv_cell(" / ".join(row["ai_species"])), csv_cell(" / ".join(row["groups"])), row["group_rule_version"],
+                             csv_cell(json.dumps(row["speciesnet"], ensure_ascii=False)), csv_cell(row["note"])])
         return Response("\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="wildlife-observations.csv"'})
 

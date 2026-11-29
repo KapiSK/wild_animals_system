@@ -163,4 +163,5 @@ class SpeciesClassifier:
                 self.retry_after = time.monotonic() + 60
                 result.update(status="error", error=type(exc).__name__, detections=[])
         result["elapsed_ms"] = round((time.perf_counter()-started)*1000, 2)
-        return result
+        from original_server.taxonomy_groups import enrich_result
+        return enrich_result(result)
