@@ -256,6 +256,13 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
         result["skipped"] = skipped
         return result
 
+    @app.get("/mobile")
+    def mobile(request: Request, credentials=Depends(security)):
+        if not get_optional_principal(request, credentials):
+            return RedirectResponse("/login", status_code=303)
+        return FileResponse(Path(__file__).parent / "ui" / "mobile.html",
+                            headers={'Cache-Control': 'no-store'})
+
     @app.get("/dashboard")
     def dashboard(request: Request, credentials=Depends(security)):
         if not get_optional_principal(request, credentials):

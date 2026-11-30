@@ -179,6 +179,11 @@ class ObservationTests(unittest.TestCase):
             self.store.annotation_path("..", "one")
 
     def test_empty_dataset_and_dashboard_served(self):
+        self.assertEqual(self.client.get('/mobile', follow_redirects=False).status_code, 303)
+        mobile = self.client.get('/mobile', headers=self.headers)
+        self.assertEqual(mobile.status_code, 200)
+        self.assertEqual(mobile.headers['cache-control'], 'no-store')
+        self.assertIn('スマホナビゲーション', mobile.text)
         data = self.get("?camera=missing")
         self.assertEqual(data["total"], 0)
         self.assertEqual(len(data["hourly"]), 24)

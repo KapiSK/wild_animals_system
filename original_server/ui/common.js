@@ -23,6 +23,7 @@
   }
  }
  header.append(nav);if(old)old.replaceWith(header);else body.prepend(header);
+ if(!['login','login-error','test'].includes(page)){const mobile=document.createElement('a');mobile.href='/mobile';mobile.textContent='スマホ表示';nav.append(mobile);}
  for(const link of body.querySelectorAll('.top-actions a,.page-actions a')){
   if(['/dashboard','/gallery','/map','/admin','/logout'].includes(link.getAttribute('href')))link.remove();
  }
