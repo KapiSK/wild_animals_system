@@ -21,6 +21,7 @@ class Location(BaseModel):
     latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     note: str = Field(default='', max_length=500)
+    marker_color: str = Field(default='#17664d', pattern=r'^#[0-9a-fA-F]{6}$')
 
     @model_validator(mode='after')
     def coordinate_pair(self):

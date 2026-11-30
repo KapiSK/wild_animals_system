@@ -79,6 +79,21 @@ class CameraMapTests(unittest.TestCase):
         self.assertEqual(data['display_name'], '北側入口')
         self.assertEqual(data['latest']['event_id'], 'new')
 
+    def test_marker_color_persistence_validation_and_legacy_default(self):
+        self.locations.root.mkdir(parents=True)
+        self.locations.path('A').write_text(json.dumps(self.location), encoding='utf-8')
+        self.assertEqual(self.locations.read('A').marker_color, '#17664d')
+        value = self.location | {'marker_color': '#E84422'}
+        self.assertEqual(self.client.put('/api/camera-map/A', json=value,
+                                        headers=self.admin).status_code, 200)
+        self.assertEqual(self.locations.read('A').marker_color, '#E84422')
+        row = self.client.get('/api/camera-map', headers=self.admin).json()['cameras'][0]
+        self.assertEqual(row['marker_color'], '#E84422')
+        for color in ('red', '#abc', '#12345678', 'url(test)', None):
+            self.assertEqual(self.client.put('/api/camera-map/A',
+                json=self.location | {'marker_color': color}, headers=self.admin).status_code, 422)
+        self.assertEqual(self.locations.read('A').marker_color, '#E84422')
+
     def test_mac_style_camera_does_not_hide_other_cameras(self):
         self.available.append('aa:bb:cc:dd:ee:ff')
         response = self.client.get('/api/camera-map', headers=self.admin)

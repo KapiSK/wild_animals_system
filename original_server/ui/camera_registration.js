@@ -61,7 +61,7 @@
   if(busy||!state?.ready||!discard())return;editing=id?{source,id}:null;pendingRegistration=null;dirty=false;
   const c=id?info(id):{};$('form').hidden=false;$('form-title').textContent=id?'カメラ設定を編集':'カメラを登録';
   $('source').value=source;$('source').readOnly=!!id;$('id').value=id||(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(source)?source:suggestion());$('id').readOnly=!!id;
-  $('name').value=c.display_name||'';$('lat').value=c.latitude??'';$('lon').value=c.longitude??'';$('note').value=c.note||'';
+  $('color').value=c.marker_color||'#17664d';$('name').value=c.display_name||'';$('lat').value=c.latitude??'';$('lon').value=c.longitude??'';$('note').value=c.note||'';
   const options=[['','既定の通知先'],['__NONE__','通知しない'],...Object.keys(state.lists).map(n=>[n,n])];
   const selected=state.alerts[id]||'';if(!options.some(([key])=>key===selected))options.push([selected,selected+'（リスト未登録）']);
   $('alert').replaceChildren(...options.map(([value,label])=>{const opt=node('option',label);opt.value=value;return opt}));$('alert').value=selected;
@@ -77,9 +77,9 @@
  function coordinates(){const a=$('lat').value,b=$('lon').value;if((a==='')!==(b===''))throw Error('緯度・経度を両方入力してください');
   if(a==='')return {latitude:null,longitude:null};const latitude=Number(a),longitude=Number(b);
   if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)throw Error('緯度・経度の範囲を確認してください');return {latitude,longitude};}
- function position(move=false){if(marker){marker.remove();marker=null}try{const c=coordinates();if(map&&c.latitude!==null){marker=L.circleMarker([c.latitude,c.longitude],{radius:9}).addTo(map);if(move)map.setView([c.latitude,c.longitude],16)}}catch{}}
+ function position(move=false){if(marker){marker.remove();marker=null}try{const c=coordinates();if(map&&c.latitude!==null){marker=L.circleMarker([c.latitude,c.longitude],{radius:9,color:'#fff',weight:2,fillColor:$('color').value,fillOpacity:1}).addTo(map);if(move)map.setView([c.latitude,c.longitude],16)}}catch{}}
  $('form').addEventListener('input',()=>{dirty=true});
- for(const key of ['lat','lon'])$(key).addEventListener('input',()=>position());
+ for(const key of ['lat','lon','color'])$(key).addEventListener('input',()=>position());
  $('clear-position').onclick=()=>{$('lat').value='';$('lon').value='';dirty=true;position()};
  $('cancel').onclick=()=>{if(discard()){$('form').hidden=true;dirty=false;editing=null}};
  $('bulk').onclick=async()=>{
@@ -98,7 +98,7 @@
    const source=$('source').value.trim(),id=$('id').value.trim();
    if(!/^[A-Za-z0-9][A-Za-z0-9_:-]{0,127}$/.test(source))throw Error('送信元IDは半角英数字・「_」「-」「:」で入力してください');
    if(!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(id))throw Error('管理用IDは半角英数字・「_」「-」で入力してください');
-   const location={display_name:$('name').value.trim(),...coordinates(),note:$('note').value};
+   const location={display_name:$('name').value.trim(),...coordinates(),marker_color:$('color').value,note:$('note').value};
    setBusy(true);status('保存中…');
    const mapping=await api('/api/config/mapping');
    if(!editing){
