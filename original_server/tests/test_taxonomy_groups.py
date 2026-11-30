@@ -17,6 +17,35 @@ def classify(label, score=.99):
 
 
 class TaxonomyGroupTests(unittest.TestCase):
+    def test_monkey_and_squirrel_rollups_preserve_rank(self):
+        for family, genus, species, common, group in [
+            ('cercopithecidae', 'macaca', 'fuscata', 'japanese macaque', 'サル類'),
+            ('sciuridae', 'sciurus', 'lis', 'japanese squirrel', 'リス類')]:
+            precise = classify(f'id;mammalia;order;{family};{genus};{species};{common}')
+            broad = classify(f'id;mammalia;order;{family};;;family')
+            self.assertEqual(accepted_groups({'a': precise, 'b': broad}), [group])
+            self.assertEqual(broad['detections'][0]['taxonomy']['rank'], 'family')
+            self.assertEqual(broad['detections'][0]['taxonomy']['species_name'], '')
+
+    def test_old_english_results_translate_without_mutation(self):
+        from copy import deepcopy
+        from original_server.taxonomy_groups import manual_groups
+        for common, genus, species, family, expected in [
+            ('domestic dog', 'canis', 'familiaris', 'canidae', 'イヌ'),
+            ('domestic cat', 'felis', 'catus', 'felidae', 'イエネコ'),
+            ('domestic cattle', 'bos', 'taurus', 'bovidae', 'ウシ'),
+            ('common raven', 'corvus', 'corax', 'corvidae', 'ワタリガラス')]:
+            raw = {'status': 'ok', 'threshold': .8, 'detections': [{'accepted': True,
+                'candidates': [{'label': f'id;class;order;{family};{genus};{species};{common}',
+                                'name': common, 'score': .99, 'is_species': True}]}]}
+            before = deepcopy(raw)
+            result = enrich_result(raw)
+            self.assertEqual(raw, before)
+            self.assertEqual(accepted_groups({'a': result}), [expected])
+            self.assertEqual(result['detections'][0]['candidates'][0]['original_name'], common)
+            self.assertEqual(manual_groups([common]), [expected])
+            self.assertEqual(enrich_result(result), result)
+
     def test_species_and_family_share_group_without_inventing_species(self):
         species, family = classify(DEER), classify(FAMILY)
         self.assertEqual(accepted_groups({'a': species, 'b': family}), ['シカ類'])

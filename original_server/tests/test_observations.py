@@ -12,6 +12,22 @@ from original_server.observations import Annotation, Observations, install_obser
 
 
 class ObservationTests(unittest.TestCase):
+    def test_manual_history_keeps_original_ai_and_reset_history(self):
+        original = {'frame.jpg': {'status': 'ok', 'threshold': .8, 'detections': []}}
+        self.event('A', 'one', '2026/11/01 03:15:00', ['animal'], speciesnet=original)
+        path = self.metadata / 'A' / 'one.json'
+        before = path.read_bytes()
+        for value in ({'review_status': 'species', 'species': ['キツネ']},
+                      {'review_status': 'no_animal'}, {'review_status': 'auto'}):
+            self.assertEqual(self.client.put('/api/observations/A/one', json=value,
+                                            headers=self.headers).status_code, 200)
+        data = self.client.get('/api/observations/A/one/history', headers=self.headers).json()
+        self.assertEqual(data['original_inference'], original)
+        self.assertEqual([x['review_status'] for x in data['history']], ['species', 'no_animal', 'auto'])
+        self.assertTrue(all(x['updated_by'] == 'tester' and x['updated_at'] for x in data['history']))
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(self.client.get('/api/observations/A/one/history', headers={'x-test-role': 'user'}).status_code, 403)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)

@@ -127,7 +127,8 @@ class Observations:
             try:
                 meta = json.loads(path.read_text(encoding="utf-8"))
                 annotation_path = self.annotation_path(camera, event)
-                annotation = Annotation.model_validate_json(annotation_path.read_text(encoding="utf-8")) if annotation_path.exists() else Annotation()
+                annotation_data = json.loads(annotation_path.read_text(encoding="utf-8")) if annotation_path.exists() else {}
+                annotation = Annotation.model_validate(annotation_data)
                 labels = meta.get("labels") or []
                 if not isinstance(labels, list):
                     raise ValueError("Invalid labels")
@@ -157,6 +158,9 @@ class Observations:
                              "groups": groups or ([UNKNOWN] if animal else []), "ai_groups": ai_groups,
                              "group_rule_version": GROUP_RULE_VERSION,
                              "reviewed": reviewed, "review_status": annotation.review_status,
+                             "reviewed_by": annotation_data.get('updated_by', ''),
+                             "reviewed_at": annotation_data.get('updated_at', ''),
+                             "review_count": len(annotation_data.get('history', [])),
                              "manual_species": annotation.species, "note": annotation.note,
                              "images": image_urls(meta, camera),
                              "classification_state": classification_state(predictions),
@@ -175,6 +179,20 @@ class Observations:
         data = value.model_dump()
         data.update(updated_by=username, updated_at=datetime.now(JST).isoformat())
         with self.lock:
+            previous = json.loads(destination.read_text(encoding='utf-8')) if destination.exists() else {}
+            history = list(previous.get('history', []))
+            if previous and not history:
+                history.append({k: previous[k] for k in ('review_status', 'species', 'note', 'updated_by', 'updated_at') if k in previous})
+            # Preserve an exact pre-correction snapshot without modifying AI files.
+            if 'original_inference' in previous:
+                data['original_inference'] = previous['original_inference']
+            else:
+                metadata = json.loads((self.metadata_dir / camera / (event + '.json')).read_text(encoding='utf-8'))
+                predictions = dict(metadata.get('speciesnet') or {})
+                predictions.update(read_results(self.metadata_dir, camera, event))
+                data['original_inference'] = predictions
+            history.append({k: data[k] for k in ('review_status', 'species', 'note', 'updated_by', 'updated_at')})
+            data['history'] = history
             destination.parent.mkdir(parents=True, exist_ok=True)
             temporary = destination.with_suffix(".tmp")
             with temporary.open("w", encoding="utf-8") as handle:
@@ -303,6 +321,14 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
                              csv_cell(json.dumps(row["speciesnet"], ensure_ascii=False)), row["is_test"], row["include_in_statistics"], csv_cell(row["note"])])
         return Response("\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="wildlife-observations.csv"'})
+
+    @app.get("/api/observations/{camera}/{event}/history")
+    def review_history(camera: str, event: str, principal=Depends(verify_admin)):
+        path = store.annotation_path(camera, event)
+        if not path.exists():
+            return {'history': [], 'original_inference': {}}
+        data = json.loads(path.read_text(encoding='utf-8'))
+        return {'history': data.get('history', []), 'original_inference': data.get('original_inference', {})}
 
     @app.put("/api/observations/{camera}/{event}")
     def annotate(camera: str, event: str, value: Annotation, principal=Depends(verify_admin)):

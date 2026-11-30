@@ -1,14 +1,31 @@
 """Versioned management groups, separate from scientific taxonomy."""
 from copy import deepcopy
 
-GROUP_RULE_VERSION = '1'
+GROUP_RULE_VERSION = '2'
 FAMILIES = {'cervidae': ('シカ科', 'シカ類'), 'ursidae': ('クマ科', 'クマ類'),
-            'suidae': ('イノシシ科', 'イノシシ類')}
+            'suidae': ('イノシシ科', 'イノシシ類'),
+            'cercopithecidae': ('オナガザル科', 'サル類'),
+            'sciuridae': ('リス科', 'リス類')}
 FAMILY_NAMES = {'canidae': 'イヌ科', 'felidae': 'ネコ科', 'mustelidae': 'イタチ科',
                 'cercopithecidae': 'オナガザル科', 'procyonidae': 'アライグマ科'}
 MANUAL_GROUPS = {'ニホンジカ': 'シカ類', 'シカ': 'シカ類', 'シカ科': 'シカ類',
                  'ツキノワグマ': 'クマ類', 'ヒグマ': 'クマ類', 'クマ科': 'クマ類',
-                 'イノシシ': 'イノシシ類', 'イノシシ科': 'イノシシ類'}
+                 'イノシシ': 'イノシシ類', 'イノシシ科': 'イノシシ類',
+                 'ニホンザル': 'サル類', 'サル': 'サル類', 'オナガザル科': 'サル類',
+                 'リス': 'リス類', 'ニホンリス': 'リス類', 'リス科': 'リス類'}
+
+NAME_ALIASES = {'domestic dog': 'イヌ', 'domestic cat': 'イエネコ',
+                'domestic cattle': 'ウシ', 'common raven': 'ワタリガラス',
+                'japanese macaque': 'ニホンザル', 'japanese squirrel': 'ニホンリス',
+                'ネコ': 'イエネコ', '犬': 'イヌ', '猫': 'イエネコ', '牛': 'ウシ'}
+SCIENTIFIC_NAMES = {'canis familiaris': 'イヌ', 'canis lupus familiaris': 'イヌ',
+                    'felis catus': 'イエネコ', 'bos taurus': 'ウシ',
+                    'corvus corax': 'ワタリガラス', 'macaca fuscata': 'ニホンザル',
+                    'sciurus lis': 'ニホンリス'}
+
+
+def display_name(name, scientific=''):
+    return SCIENTIFIC_NAMES.get(scientific.strip().lower(), NAME_ALIASES.get(name.strip().lower(), name))
 
 
 def taxonomy(candidate):
@@ -20,7 +37,7 @@ def taxonomy(candidate):
         species = ' '.join(parts[4:6]).strip() if parts[4] and parts[5] else ''
         rank = next((name for name, value in [('species', species), ('genus', genus),
                     ('family', family), ('order', parts[2]), ('class', parts[1])] if value), 'unknown')
-    name = candidate.get('name', '')
+    name = display_name(candidate.get('name', ''), species)
     family_name = FAMILIES.get(family.lower(), (FAMILY_NAMES.get(family.lower(), family), ''))[0]
     if family.lower() in FAMILIES:
         group = FAMILIES[family.lower()][1]
@@ -42,6 +59,10 @@ def enrich_result(result):
         for key in ('candidates', 'raw_candidates'):
             for item in detection.get(key, []):
                 item['taxonomy'] = taxonomy(item)
+                translated = display_name(item.get('name', ''), item['taxonomy']['species'])
+                if translated != item.get('name', ''):
+                    item.setdefault('original_name', item.get('name', ''))
+                    item['name'] = translated
         top = next(iter(detection.get('candidates', [])), {})
         value = taxonomy(top)
         detection['taxonomy'] = value
@@ -57,7 +78,7 @@ def accepted_groups(predictions):
 
 
 def manual_groups(names):
-    return sorted({MANUAL_GROUPS.get(name, name) for name in names})
+    return sorted({MANUAL_GROUPS.get(display_name(name), display_name(name)) for name in names})
 
 
 def event_classification(metadata_dir, camera, event, metadata):
