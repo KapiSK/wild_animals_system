@@ -63,6 +63,19 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(data["summary"]["unknown_time"], 1)
         self.assertEqual(sum(r["count"] for r in data["hourly"]), 2)
 
+    def test_test_data_scope_and_explicit_statistics_opt_in(self):
+        self.event('A', 'test', '2026/11/01 03:15:00', ['animal'], is_test=True,
+                   include_in_statistics=False, send_notification=False)
+        self.assertEqual(self.get()['total'], 4)
+        self.assertEqual(self.get('?data_scope=all')['total'], 5)
+        result = self.get('?data_scope=test')
+        self.assertEqual(result['total'], 1)
+        self.assertEqual(result['events'][0]['notification_state'], 'suppressed')
+        export = self.client.get('/api/statistics/export', headers=self.headers).text
+        self.assertNotIn('A,test,', export)
+        self.event('A', 'test', '2026/11/01 03:15:00', ['animal'], is_test=True, include_in_statistics=True)
+        self.assertEqual(self.get()['total'], 5)
+
     def test_ai_manual_precedence_filtering_and_csv(self):
         ai = {"status": "ok", "detections": [{"accepted": True,
               "candidates": [{"name": "ニホンジカ", "score": .9}]}]}

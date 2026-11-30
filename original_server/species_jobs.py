@@ -17,6 +17,23 @@ def enabled():
     return os.getenv('SPECIESNET_ENABLED', 'true').lower() in ('1', 'true', 'yes')
 
 
+def classification_progress(row, lookup):
+    """Expose bounded job status, never raw worker errors or local paths."""
+    progress = []
+    for filename, result in row.get('speciesnet', {}).items():
+        key = 'species:' + hashlib.sha256('\0'.join((row['camera_id'], row['event_id'], filename)).encode()).hexdigest()
+        try:
+            job = lookup(key)
+        except Exception:
+            job = None
+        state = result.get('status', 'not_run')
+        if job and job['state'] != 'done':
+            state = 'processing' if job['state'] == 'working' else 'retry' if job.get('error') else 'queued'
+        progress.append({'filename': filename, 'state': state,
+                         'attempts': job.get('attempts', 0) if job else 0})
+    return progress
+
+
 def safe_id(value):
     if not re.fullmatch(r'[A-Za-z0-9_-]+', value):
         raise ValueError('Invalid camera/event ID')

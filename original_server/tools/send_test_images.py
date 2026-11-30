@@ -33,11 +33,13 @@ def jpeg_bytes(path):
     return data
 
 
-def send_frame(session, url, token, camera, sequence, index, data, attempts=3, timeout=30):
+def send_frame(session, url, token, camera, sequence, index, data, attempts=3, timeout=30, include_statistics=False, send_notification=False):
     cycle = f'{camera}-{sequence}'
     filename = f'pi_Rcv{time.strftime("%H%M%S")}_{cycle}-{index}.jpg'
     digest = hashlib.sha256(data).hexdigest()
     headers = {
+        'X-Test-Data': 'true', 'X-Test-Statistics': str(include_statistics).lower(),
+        'X-Test-Notify': str(send_notification).lower(),
         'X-API-KEY': token, 'X-Cycle-Id': cycle, 'X-Img-Index': str(index),
         'X-Content-SHA256': digest, 'X-File-Size': str(len(data)),
         'X-Edge-Received-At': str(time.time()),
@@ -79,6 +81,8 @@ def main(argv=None):
     parser.add_argument('--camera-id', default='testcam01', help='英数字とハイフン（既定: testcam01）')
     parser.add_argument('--sequence', help='数字のイベント番号。省略時は自動生成。再送時は同じ番号を指定')
     parser.add_argument('--timeout', type=float, default=30, help='各リクエストのタイムアウト秒')
+    parser.add_argument('--include-statistics', action='store_true', help='テスト画像を通常の統計に含める')
+    parser.add_argument('--send-notification', action='store_true', help='テストでも通知メールを送る')
     args = parser.parse_args(argv)
     if len(args.images) not in (1, 3):
         parser.error('画像は1枚または3枚を指定してください。')
@@ -104,11 +108,12 @@ def main(argv=None):
             raise ValueError('API_TOKENが空です。')
         sequence = args.sequence or str(time.time_ns())
         print(f'camera={args.camera_id} sequence={sequence}', flush=True)
-        print('通常の検出・分類・通知処理へ送信します。', flush=True)
+        print(f'テスト送信：通常集計={args.include_statistics} 通知={args.send_notification}', flush=True)
         with requests.Session() as session:
             for index, data in enumerate(frames, 1):
                 receipt = send_frame(session, url, token, args.camera_id, sequence, index, data,
-                                     timeout=args.timeout)
+                                     timeout=args.timeout, include_statistics=args.include_statistics,
+                                     send_notification=args.send_notification)
                 print(f'{index}/3 accepted: {receipt["receipt_id"]} '
                       f'duplicate={receipt.get("duplicate", False)}', flush=True)
         print('全画像の受領を確認しました。検出・分類は非同期です。Web画面を更新してください。')

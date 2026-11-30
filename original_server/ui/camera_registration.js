@@ -7,27 +7,38 @@
  const status=(text,error=false)=>{const n=$('registration-status');n.textContent=text;n.setAttribute('role',error?'alert':'status');};
  async function api(url,method='GET',value){
   const response=await fetch(url,{method,headers:{'Content-Type':'application/json'},...(value===undefined?{}:{body:JSON.stringify(value)})});
-  const data=await response.json();
+  let data;
+  try{data=await response.json()}catch{throw Error(url+'：応答を読み取れません（HTTP '+response.status+'）')}
   if(!response.ok||data.status==='error')throw Error(typeof data.detail==='string'?data.detail:data.message||'保存・読み込みに失敗しました');
   return data;
  }
- function setBusy(value){busy=value;$('fields').disabled=value;$('new').disabled=value||!state;$('reload').disabled=value;
-  for(const b of document.querySelectorAll('#camera-discovered button,#camera-registered button'))b.disabled=value;}
+ function setBusy(value){busy=value;const unavailable=!state?.ready;$('fields').disabled=value||unavailable;$('new').disabled=value||unavailable;$('reload').disabled=value;$('bulk').disabled=value||unavailable;
+  for(const b of document.querySelectorAll('#camera-discovered button,#camera-registered button'))b.disabled=value||unavailable;}
  async function load(){
   if(loading||busy)return;loading=true;
   try{
-   const [mapping,alerts,lists,unmapped,locations]=await Promise.all([
-    api('/api/config/mapping'),api('/api/config/camera_alert'),api('/api/config/mailing_lists'),api('/api/config/unmapped_cameras'),api('/api/camera-map')]);
-   state={mapping,alerts,lists,unmapped:unmapped.unmapped,locations:locations.cameras};
-   currentMapping=mapping;currentCameraAlert=alerts;
-   refreshAvailableCameraIdsFromState();renderNewUserCameraOptions();
-   render();if(!dirty)status('カメラを選択して登録・編集できます。');
+   const requests=[['カメラ登録','/api/config/mapping'],['通知先設定','/api/config/camera_alert'],['通知先リスト','/api/config/mailing_lists'],['未登録カメラ','/api/config/unmapped_cameras'],['位置・観測情報','/api/camera-map'],['既存カメラ','/api/config/available_cameras']];
+   const results=await Promise.allSettled(requests.map(([,url])=>api(url)));
+   const failed=results.flatMap((r,i)=>r.status==='rejected'?[requests[i][0]+'：'+r.reason.message]:[]);
+   const value=(i,fallback)=>results[i].status==='fulfilled'?results[i].value:fallback;
+   const mapping=value(0,state?.mapping||{}),alerts=value(1,state?.alerts||{}),lists=value(2,state?.lists||{});
+   const locations=value(4,{cameras:state?.locations||[]}).cameras||[];
+   const known=value(5,{camera_ids:[]}).camera_ids||[];
+   const registered=new Set([...Object.keys(mapping),...Object.values(mapping)]);
+   const unmapped=[...new Set([...(value(3,{unmapped:[]}).unmapped||[]),...known,...locations.map(c=>c.camera_id)])].filter(id=>id!=='unknown'&&!registered.has(id)).sort();
+   state={mapping,alerts,lists,unmapped,locations,ready:results.slice(0,5).every(r=>r.status==='fulfilled')};
+   render();
+   // The camera list must not depend on the user-permission editor.
+   try{currentMapping=mapping;currentCameraAlert=alerts;refreshAvailableCameraIdsFromState();renderNewUserCameraOptions()}catch(e){console.warn('閲覧権限の選択肢を更新できませんでした',e)}
+   if(failed.length)status('一部の情報を取得できませんでした。'+(!state.ready?'設定の上書きを防ぐため編集を停止しています。':'')+'「一覧を更新」で再試行してください。 '+failed.join(' / '),true);
+   else if(!dirty)status('カメラを選択して登録・編集できます。');
   }catch(e){status('一覧を取得できませんでした。「一覧を更新」で再試行してください。 '+e.message,true)}
   finally{loading=false;setBusy(false)}
  }
  function info(id){return state.locations.find(c=>c.camera_id===id)||{}}
  function card(source,id,registered){
   const c=info(id||source),box=node('article');box.className='panel';box.style.minWidth='0';box.style.overflowWrap='anywhere';
+  if(!registered&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(source)){const label=node('label',' 一括登録の対象');const checkbox=node('input');checkbox.type='checkbox';checkbox.value=source;checkbox.className='camera-bulk-choice';label.prepend(checkbox);box.append(label)}
   box.append(node('h3',c.display_name||id||source),node('p','送信元ID: '+source));
   if(registered)box.append(node('p','管理用ID: '+id+' · '+(c.latitude==null?'位置未設定':'位置登録済み')));
   if(registered)box.append(node('p','通知先: '+(state.alerts[id]==='__NONE__'?'通知しない':state.alerts[id]||'既定の通知先')));
@@ -47,9 +58,9 @@
  function discard(){return !dirty||confirm('未保存の入力を破棄しますか？')}
  function suggestion(){let i=1;const used=new Set([...Object.values(state.mapping),...state.locations.map(c=>c.camera_id)]);while(used.has('CAM_'+String(i).padStart(3,'0')))i++;return 'CAM_'+String(i).padStart(3,'0')}
  function open(source='',id=null){
-  if(busy||!state||!discard())return;editing=id?{source,id}:null;pendingRegistration=null;dirty=false;
+  if(busy||!state?.ready||!discard())return;editing=id?{source,id}:null;pendingRegistration=null;dirty=false;
   const c=id?info(id):{};$('form').hidden=false;$('form-title').textContent=id?'カメラ設定を編集':'カメラを登録';
-  $('source').value=source;$('source').readOnly=!!id;$('id').value=id||suggestion();$('id').readOnly=!!id;
+  $('source').value=source;$('source').readOnly=!!id;$('id').value=id||(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(source)?source:suggestion());$('id').readOnly=!!id;
   $('name').value=c.display_name||'';$('lat').value=c.latitude??'';$('lon').value=c.longitude??'';$('note').value=c.note||'';
   const options=[['','既定の通知先'],['__NONE__','通知しない'],...Object.keys(state.lists).map(n=>[n,n])];
   const selected=state.alerts[id]||'';if(!options.some(([key])=>key===selected))options.push([selected,selected+'（リスト未登録）']);
@@ -71,6 +82,15 @@
  for(const key of ['lat','lon'])$(key).addEventListener('input',()=>position());
  $('clear-position').onclick=()=>{$('lat').value='';$('lon').value='';dirty=true;position()};
  $('cancel').onclick=()=>{if(discard()){$('form').hidden=true;dirty=false;editing=null}};
+ $('bulk').onclick=async()=>{
+  if(busy||!state?.ready||!discard())return;
+  const selected=[...document.querySelectorAll('.camera-bulk-choice:checked')].map(el=>el.value);
+  if(!selected.length){status('一括登録するカメラを選択してください。');return}
+  try{setBusy(true);const mapping=await api('/api/config/mapping');
+   for(const id of selected){if(mapping[id]===id)continue;if(Object.hasOwn(mapping,id)||Object.values(mapping).includes(id))throw Error(id+' の登録内容が変更されています。一覧を更新してください');mapping[id]=id}
+   await api('/api/config/mapping','POST',mapping);dirty=false;$('form').hidden=true;editing=null;setBusy(false);await load();status(selected.length+'台を既存IDのまま登録しました。名前・位置は「設定を編集」で設定できます。');
+  }catch(e){status('一括登録を完了できませんでした。選択は保持しています。 '+e.message,true)}finally{setBusy(false)}
+ };
  $('new').onclick=()=>open();$('reload').onclick=load;
  $('form').onsubmit=async event=>{
   event.preventDefault();if(busy||!state)return;let mappingSaved=false;

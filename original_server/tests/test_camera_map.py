@@ -31,7 +31,8 @@ class CameraMapTests(unittest.TestCase):
                 raise HTTPException(403)
             return value
         app = FastAPI()
-        self.locations = install_map_routes(app, metadata, lambda: ['A', 'B', 'C'], principal,
+        self.available = ['A', 'B', 'C']
+        self.locations = install_map_routes(app, metadata, lambda: self.available, principal,
             admin, lambda: None, lambda request, _: {'role': 'user'} if request.headers.get('x-role') else None)
         self.client = TestClient(app)
         self.admin = {'x-role': 'admin'}
@@ -77,6 +78,16 @@ class CameraMapTests(unittest.TestCase):
         self.assertIsNone(data['latitude'])
         self.assertEqual(data['display_name'], '北側入口')
         self.assertEqual(data['latest']['event_id'], 'new')
+
+    def test_mac_style_camera_does_not_hide_other_cameras(self):
+        self.available.append('aa:bb:cc:dd:ee:ff')
+        response = self.client.get('/api/camera-map', headers=self.admin)
+        self.assertEqual(response.status_code, 200)
+        cameras = {row['camera_id']: row for row in response.json()['cameras']}
+        self.assertIn('A', cameras)
+        self.assertIn('aa:bb:cc:dd:ee:ff', cameras)
+        self.assertTrue(cameras['aa:bb:cc:dd:ee:ff']['location_error'])
+        self.assertIsNone(cameras['aa:bb:cc:dd:ee:ff']['latitude'])
 
     def test_atomic_failure_keeps_previous_location(self):
         self.client.put('/api/camera-map/A', json=self.location, headers=self.admin)

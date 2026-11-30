@@ -3,7 +3,7 @@
  <p class="setup-help">送信元を選び、管理用IDとカメラ名を登録します。位置と通知先もここで設定できます。</p>
  <p id="camera-registration-status" role="status" aria-live="polite">読み込み中…</p>
  <div class="setup-actions"><button type="button" id="camera-new">カメラを追加</button><button type="button" id="camera-reload">一覧を更新</button></div>
- <h3>未登録のカメラ</h3><div id="camera-discovered" class="setup-grid"></div>
+ <h3>未登録のカメラ</h3><p class="setup-help">既存IDを維持してまとめて登録できます。名前・位置は登録後の「設定を編集」で設定してください。IDに使えない文字を含む場合は個別登録してください。</p><button type="button" id="camera-bulk">選択したカメラを既存IDで登録</button><div id="camera-discovered" class="setup-grid"></div>
  <form id="camera-form" hidden>
   <fieldset id="camera-fields" class="setup-fields">
    <h3 id="camera-form-title">カメラを登録</h3>

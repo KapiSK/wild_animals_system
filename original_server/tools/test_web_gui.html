@@ -17,7 +17,7 @@
 </fieldset></section>
 <section class="card"><h2>テスト画像</h2><fieldset id="imageFields"><div class="drop" id="drop"><strong>画像をここにドロップ</strong><p class="hint">1枚、または異なる3枚を選択</p><input id="images" type="file" accept="image/*" multiple aria-label="テスト画像を選択"></div></fieldset>
 <div class="previews" id="previews"></div><p class="hint" id="selection">1枚の場合は同じ画像を3回送り、1イベントを完成させます。PNGなどはJPEGに変換します。</p>
-<p class="notice">送信画像は通常の検出・分類・統計に反映されます。設定に応じて通知メールも送られます。</p>
+<p class="notice">テストとして検出・分類します。初期設定では通常の統計から除外し、メール通知しません。</p><label><input type="checkbox" id="include-statistics">通常の統計に含める</label><label><input type="checkbox" id="send-notification">通知メールを送る</label>
 <div class="actions"><button id="send">イベントを送信</button><button id="retry" class="secondary" hidden>同じイベントを再送</button></div></section>
 <section class="card result" aria-live="polite"><h2>送信状況</h2><progress id="progress" value="0" max="3"></progress><p id="status">画像を選択してください。</p><ul id="log"></ul><p class="hint">受領完了後も、動物検出・SpeciesNet分類は続きます。送信先のWeb画面を更新して確認してください。</p><div class="links" id="links" hidden><a id="gallery" target="_blank" rel="noopener noreferrer">ギャラリーを開く</a><a id="dashboard" target="_blank" rel="noopener noreferrer">統計を開く</a></div></section>
 </main>
@@ -36,16 +36,16 @@ async function send(retry=false){if(busy)return;
  if(!retry){try{const url=new URL($('url').value.trim());if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||!['','/','/upload'].includes(url.pathname))throw Error('URLを確認してください。');
  if(![1,3].includes(files.length))throw Error('画像を1枚または3枚選択してください。');if(files.some(f=>f.size>20*1024*1024))throw Error('入力画像は1枚20 MiB以下にしてください。');
  const camera=$('camera').value.trim();if(!/^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/.test(camera)||camera.includes('X'))throw Error('カメラIDは英数字とハイフンで指定してください（大文字Xを除く）。');
- job={url:url.origin,camera,sequence:String(Date.now())+String(crypto.getRandomValues(new Uint32Array(1))[0]).padStart(10,'0'),frames:files.length===1?[files[0],files[0],files[0]]:[...files]};
+ job={include_statistics:$('include-statistics').checked,send_notification:$('send-notification').checked,url:url.origin,camera,sequence:String(Date.now())+String(crypto.getRandomValues(new Uint32Array(1))[0]).padStart(10,'0'),frames:files.length===1?[files[0],files[0],files[0]]:[...files]};
  }catch(e){status(e.message,true);return}}
  if(!$('token').value.trim()){status('API_TOKENを入力してください。',true);return}
- busy=true;$('settings').disabled=true;$('imageFields').disabled=true;$('send').disabled=true;$('retry').disabled=true;$('retry').hidden=true;$('links').hidden=true;$('log').replaceChildren();$('progress').value=0;
+ busy=true;$('include-statistics').disabled=true;$('send-notification').disabled=true;$('settings').disabled=true;$('imageFields').disabled=true;$('send').disabled=true;$('retry').disabled=true;$('retry').hidden=true;$('links').hidden=true;$('log').replaceChildren();$('progress').value=0;
  log(`カメラ: ${job.camera} / イベント: ${job.sequence}`);
- try{for(let i=0;i<3;i++){status(`${i+1}/3枚目を送信中…`);const data=new FormData();for(const [k,v] of Object.entries({url:job.url,camera:job.camera,sequence:job.sequence,index:String(i+1),token:$('token').value}))data.append(k,v);data.append('file',job.frames[i]);
+ try{for(let i=0;i<3;i++){status(`${i+1}/3枚目を送信中…`);const data=new FormData();for(const [k,v] of Object.entries({include_statistics:String(job.include_statistics),send_notification:String(job.send_notification),url:job.url,camera:job.camera,sequence:job.sequence,index:String(i+1),token:$('token').value}))data.append(k,v);data.append('file',job.frames[i]);
  const response=await fetch('/api/send',{method:'POST',headers:{'X-Test-GUI':'1'},body:data});const result=await response.json();if(!response.ok)throw Error(result.error||'送信に失敗しました。');log(`${i+1}/3 受領確認: ${result.receipt_id}${result.duplicate?'（受領済み）':''}`);$('progress').value=i+1;}
- status('3枚すべての受領を確認しました。Web画面で結果を確認できます。');$('gallery').href=job.url+'/gallery';$('dashboard').href=job.url+'/dashboard';$('links').hidden=false;
+ status('3枚すべての受領を確認しました。Web画面で結果を確認できます。');$('gallery').href=job.url+'/gallery';$('dashboard').href=job.url+'/dashboard?data_scope=test';$('links').hidden=false;
  }catch(e){status(e.message,true);log('「同じイベントを再送」で、元の画像・カメラIDを使って再試行できます。');$('retry').hidden=false;
- }finally{busy=false;$('settings').disabled=false;$('imageFields').disabled=false;$('send').disabled=false;$('retry').disabled=false;}}
+ }finally{busy=false;$('include-statistics').disabled=false;$('send-notification').disabled=false;$('settings').disabled=false;$('imageFields').disabled=false;$('send').disabled=false;$('retry').disabled=false;}}
 $('send').onclick=()=>send();$('retry').onclick=()=>send(true);
 </script>
 </html>

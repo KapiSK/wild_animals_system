@@ -643,6 +643,7 @@ def build_event_metadata_payload(camera_id: str, event_id: str) -> dict | None:
     video_paths = get_video_relpaths_for_event(camera_id, event_id)
 
     return {
+        **{key: existing_metadata[key] for key in ("is_test", "include_in_statistics", "send_notification", "origin_cycle_id") if key in existing_metadata},
         "event_id": event_id,
         "camera_id": camera_id,
         "source": source,
@@ -747,7 +748,9 @@ def reprocess_event_cycle(camera_id: str, event_id: str) -> bool:
         cycle_time = f"{time_raw[:4]}/{time_raw[4:6]}/{time_raw[6:8]} {time_raw[8:10]}:{time_raw[10:12]}:{time_raw[12:14]}"
 
     source = (load_event_metadata(camera_id, event_id) or {}).get("source", "backfill")
+    previous = load_event_metadata(camera_id, event_id) or {}
     payload = {
+        **{key: previous[key] for key in ("is_test", "include_in_statistics", "send_notification", "origin_cycle_id") if key in previous},
         "event_id": event_id,
         "camera_id": camera_id,
         "source": source,
@@ -1177,7 +1180,7 @@ class CycleManager:
         subject = f"【検知】CAM-{raw_id} ｜ {short_time} ｜ {labels_part}"
         
         # SMTP is a separate durable job, independent of receiving/inference.
-        if detected_images_count > 0:
+        if detected_images_count > 0 and cycle_data.get('send_notification', True):
             alert_recipients = get_recipients_for_camera(raw_id)
             await asyncio.to_thread(delivery_store.enqueue, 'notify:'+cycle_data['origin_cycle'], 'notify', {
                 'subject': subject, 'body': body, 'attachment_path': best_data['annotated_path'],
@@ -1196,6 +1199,9 @@ class CycleManager:
             event_metadata = {
                 "event_id": cycle_id,
                 "origin_cycle_id": cycle_data['origin_cycle'],
+                "is_test": cycle_data.get('is_test', False),
+                "include_in_statistics": cycle_data.get('include_in_statistics', True),
+                "send_notification": cycle_data.get('send_notification', True),
                 "complete": cycle_data['complete'],
                 "received_indices": cycle_data['indices'],
                 "capture_times": cycle_data['capture_times'],
@@ -1279,8 +1285,9 @@ async def aggregate_cloud_cycle(payload):
     rows = [r for r in rows if r['result'] is not None]
     if not rows:
         return
+    from original_server.test_policy import cycle_policy
     files = [r['result'] for r in rows]
-    data = {'files': files, 'start_time': min(r['received'] for r in rows),
+    data = {**cycle_policy(r['payload'] for r in rows), 'files': files, 'start_time': min(r['received'] for r in rows),
             'origin_cycle': payload['cycle'], 'indices': [r['idx'] for r in rows],
             'complete': {r['idx'] for r in rows} == {1,2,3},
             'capture_times': {str(r['idx']): r['payload'].get('captured_at') for r in rows},
@@ -1534,8 +1541,9 @@ async def upload_image(request: Request, file: UploadFile = File(...), api_key: 
             request.headers.get('X-Content-SHA256'), request.headers.get('X-File-Size'), min_free=MIN_FREE_BYTES)
         await asyncio.to_thread(validate_jpeg, temporary)
         source = 'satos' if clean_original.startswith('satos_') else 'pi' if clean_original.startswith('pi_') else 'unknown'
+        from original_server.test_policy import upload_policy
         row, duplicate = await asyncio.to_thread(delivery_store.accept, receipt_key, origin_cycle, image_index,
-            digest, temporary, file_path, {'filename': filename, 'source': source,
+            digest, temporary, file_path, {**upload_policy(request.headers), 'filename': filename, 'source': source,
                 'received_at': received_at, 'save_ms': (time.perf_counter()-receive_start)*1000,
                 'size': size, 'captured_at': request.headers.get('X-Captured-At'),
                 'edge_received_at': request.headers.get('X-Edge-Received-At'),
@@ -1560,7 +1568,8 @@ async def upload_image(request: Request, file: UploadFile = File(...), api_key: 
 @app.post('/api/admin/test-image')
 async def admin_test_image(request: Request, file: UploadFile = File(...),
                            camera: str = Form(...), sequence: str = Form(...),
-                           index: int = Form(...), admin: dict = Depends(verify_admin)):
+                           index: int = Form(...), include_statistics: bool = Form(False),
+                           send_notification: bool = Form(False), admin: dict = Depends(verify_admin)):
     """Send an admin-selected image through the normal durable upload path."""
     import io
     try:
@@ -1580,6 +1589,8 @@ async def admin_test_image(request: Request, file: UploadFile = File(...),
     cycle = f'{camera}-{sequence}'
     scope = dict(request.scope)
     scope['headers'] = [(k.lower().encode(), v.encode()) for k, v in {
+        'X-Test-Data': 'true', 'X-Test-Statistics': str(include_statistics).lower(),
+        'X-Test-Notify': str(send_notification).lower(),
         'X-Cycle-Id': cycle, 'X-Img-Index': str(index),
         'X-Content-SHA256': hashlib.sha256(data).hexdigest(), 'X-File-Size': str(len(data)),
         'X-Edge-Received-At': str(time.time()), 'X-Edge-Decision': 'positive',
@@ -2134,6 +2145,8 @@ async def event_detail_by_cycle(
     except (OSError, ValueError, TypeError):
         classification_html = '<p>分類情報を読み込めませんでした。</p>'
     labels_text = ", ".join(labels) if labels else "none"
+    if event_metadata.get("is_test"):
+        classification_html = '<p class="tag">テストデータ</p>' + classification_html
     detected_count = event_metadata.get("detected_images_count", 0)
 
     html_content = f"""
@@ -2799,7 +2812,7 @@ async def admin_dashboard(request: Request, credentials: HTTPBasicCredentials = 
             <h1>システム設定</h1>
             <p style="text-align:center;line-height:1.8">カメラの登録から通知・動物分類・閲覧権限まで、順に設定できます。</p>
             <nav class="page-actions" aria-label="設定項目">
-                <a href="#camera-setup">カメラ登録</a><a href="#location-setup">位置登録</a><a href="#mailing-setup">通知先</a>
+                <a href="#integration-setup">引き継ぎチェック</a><a href="#backfill-setup">過去画像の分類</a><a href="#camera-setup">カメラ登録</a><a href="#location-setup">位置登録</a><a href="#mailing-setup">通知先</a>
                 <a href="#runtime-setup">メール・動物分類</a><a href="#access-setup">閲覧権限</a>
                 <a href="#test-setup">動作確認</a>
             </nav>
@@ -4104,7 +4117,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                     cycleTimeHtml = `<span style="margin-left: 15px; font-size: 0.9em; color: #4a5568;">🕒 ${meta.cycle_time}</span>`;
                                 }
                                 if (meta.labels && meta.labels.length > 0) {
-                                    labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #fff; background: #e53e3e; padding: 3px 10px; border-radius: 12px; font-weight: bold; letter-spacing: 0.5px;">${(meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ')}</span>`;
+                                    labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #fff; background: #e53e3e; padding: 3px 10px; border-radius: 12px; font-weight: bold; letter-spacing: 0.5px;">${meta.is_test?'テスト / ':''}${(meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ')}</span>`;
                                 } else {
                                     labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #718096; background: #edf2f7; padding: 3px 10px; border-radius: 12px; font-weight: bold;">No detections</span>`;
                                 }
@@ -4227,7 +4240,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                     const meta = currentMetadata[key];
                                     if (meta.labels && meta.labels.length > 0) {
                                         detectionCount = meta.labels.length;
-                                        labelsStr = (meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ');
+                                        labelsStr = (meta.is_test?'テスト / ':'') + (meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ');
                                         badgeClass = 'labels';
                                     }
                                     break;
@@ -4480,7 +4493,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                     let labelsStr = 'No detections';
                     let badgeClass = 'no-labels';
                     if (target.meta.labels && target.meta.labels.length > 0) {
-                        labelsStr = (target.meta.groups?.length?target.meta.groups:target.meta.labels).map(escapeHtml).join(', ');
+                        labelsStr = (target.meta.is_test?'テスト / ':'') + (target.meta.groups?.length?target.meta.groups:target.meta.labels).map(escapeHtml).join(', ');
                         badgeClass = 'labels';
                     }
                     
@@ -4792,6 +4805,13 @@ except ImportError:
     from camera_map import install_map_routes
 install_map_routes(app, EVENT_METADATA_DIR, get_available_camera_ids, verify_credentials,
                    verify_admin, security, get_optional_principal)
+
+from original_server.species_backfill import install_backfill_routes
+install_backfill_routes(app, EVENT_METADATA_DIR, UPLOAD_DIR, delivery_store, verify_admin)
+
+from original_server.integration_check import install_integration_routes
+install_integration_routes(app, {'元画像': UPLOAD_DIR, '処理画像': PROCESSED_DIR,
+    '動画': VIDEO_DIR, '観測記録': EVENT_METADATA_DIR}, MAC_MAPPING_FILE, verify_admin)
 
 from original_server.ui_layout import install_ui_routes
 install_ui_routes(app)

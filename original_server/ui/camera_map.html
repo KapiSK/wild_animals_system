@@ -29,6 +29,7 @@ function name(c){return c.display_name||c.camera_id}
 function info(c){const box=el('div');box.append(el('strong',name(c)),el('p','カメラID：'+c.camera_id));if(c.note)box.append(el('p',c.note));if(located(c))box.append(el('p',`${c.latitude.toFixed(6)}, ${c.longitude.toFixed(6)}`));
  const event=c.latest;if(event){if(event.images.length){const image=el('img');image.src=event.images[0];image.alt='最新観測の画像';image.className='popup-image';image.loading='lazy';image.onerror=()=>{image.replaceWith(el('p','画像を読み込めません'));};box.append(image)}box.append(el('p',event.time?new Date(event.time).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST':'日時不明'));
  const states={group_classified:'対策グループ推定済み（種未特定）',pending:'分類待ち',error:'分類失敗・再試行待ち',disabled:'分類無効',geofenced:'地域条件で上位分類へ',higher_taxon:'上位分類のみ',low_score:'スコア不足',not_run:'未分類',no_animals:'動物検出なし',classified:'分類済み'};
+ if(event.is_test)box.append(el('p','テストデータ'));
  box.append(el('p',((event.groups||event.species).join('・')||'動物検出なし')+' / '+(event.species_source==='manual'?'人が確認済み':states[event.classification_state]||'未分類')));
  const detail=el('a','最新イベントを開く');detail.href='/event/'+encodeURIComponent(c.camera_id)+'/'+encodeURIComponent(event.event_id);detail.target='_top';box.append(detail);
  }else box.append(el('p','観測記録なし'));

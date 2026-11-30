@@ -28,11 +28,14 @@ def function(name, namespace):
 class AdminSetupTests(unittest.TestCase):
     def setUp(self):
         self.received = []
+        self.policies = []
         def admin(request: Request):
             if request.headers.get('x-role') != 'admin':
                 raise HTTPException(403)
             return {'role': 'admin'}
         async def upload(request, file, api_key):
+            from original_server.test_policy import upload_policy
+            self.policies.append(upload_policy(request.headers))
             data = await file.read()
             self.assertEqual(api_key, 'server-token')
             cycle, index, key = image_identity(file.filename,
@@ -57,6 +60,15 @@ class AdminSetupTests(unittest.TestCase):
                 files={'file': ('animal.png', self.image, 'image/png')})
             self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.received, [('testcam01-123', i) for i in range(1, 4)])
+        self.assertTrue(all(p['is_test'] and not p['send_notification'] and not p['include_in_statistics'] for p in self.policies))
+
+    def test_notification_and_statistics_can_be_enabled_for_test_upload(self):
+        response = self.client.post('/api/admin/test-image', headers={'x-role': 'admin'},
+            data={'camera': 'testcam01', 'sequence': '124', 'index': 1,
+                  'include_statistics': 'true', 'send_notification': 'true'},
+            files={'file': ('animal.png', self.image, 'image/png')})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.policies[0], dict(is_test=True, include_in_statistics=True, send_notification=True))
 
     def test_unauthorized_and_invalid_camera_cannot_upload(self):
         args = {'data': {'camera': 'testcam01', 'sequence': '123', 'index': 1},

@@ -148,6 +148,9 @@ class Observations:
                 when = event_time(meta.get("cycle_time"))
                 rows.append({"camera_id": camera, "event_id": event,
                              "time": when.isoformat() if when else None,
+                             "is_test": bool(meta.get("is_test", False)),
+                             "include_in_statistics": meta.get("include_in_statistics", not meta.get("is_test", False)),
+                             "send_notification": meta.get("send_notification", True),
                              "animal": animal, "species": effective_species or ([UNKNOWN] if animal else []),
                              "species_source": "manual" if reviewed else "ai" if include_ai and (ai_species or ai_groups) else "unknown",
                              "ai_species": ai_species, "speciesnet": predictions,
@@ -237,10 +240,15 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
     store = Observations(metadata_dir, Path(metadata_dir).parent / "observation_annotations")
 
     def query(start: date | None = None, end: date | None = None, camera: str = "", species: str = "",
+              data_scope: Literal["production", "all", "test"] = "production",
               include_ai: bool = True, grouping: Literal["group", "species"] = "species",
               principal: dict = Depends(verify_credentials)):
         rows, skipped = store.read(principal, include_ai=include_ai)
+        rows = [r for r in rows if data_scope == 'all' or
+                (r['is_test'] if data_scope == 'test' else r['include_in_statistics'])]
         result = summarize(rows, start, end, camera, species, grouping)
+        result['data_scope'] = data_scope
+        result['classification_counts'] = dict(Counter(r['classification_state'] for r in result['events']))
         result["grouping"] = grouping
         result["options"] = {"cameras": sorted({r["camera_id"] for r in rows}),
                              "species": sorted({s for r in rows for s in (r["groups"] if grouping == "group" else r["species"])})}
@@ -259,8 +267,11 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
         result["total"] = len(result["events"])
         result["events"] = result["events"][(page-1)*page_size:page*page_size]
         for row in result['events']:
-            row['notification_state'] = 'unknown'
-            if notification_job and row.get('origin_cycle_id'):
+            row['notification_state'] = 'unknown' if row.get('send_notification', True) else 'suppressed'
+            if notification_job:
+                from original_server.species_jobs import classification_progress
+                row['classification_progress'] = classification_progress(row, notification_job)
+            if notification_job and row.get('origin_cycle_id') and row.get('send_notification', True):
                 try:
                     job = notification_job('notify:' + row['origin_cycle_id'])
                     if job:
@@ -277,12 +288,12 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
     def export(result=Depends(query)):
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-        writer.writerow(["地点（カメラID）", "イベントID", "日時（JST）", "動物あり", "動物種", "種名確認済み", "分類元", "AI推定種", "対策グループ", "グループルール版", "分類詳細（科・種・階級・信頼度・補正前後）", "メモ"])
+        writer.writerow(["地点（カメラID）", "イベントID", "日時（JST）", "動物あり", "動物種", "種名確認済み", "分類元", "AI推定種", "対策グループ", "グループルール版", "分類詳細（科・種・階級・信頼度・補正前後）", "テストデータ", "通常集計に含める", "メモ"])
         for row in result["events"]:
             writer.writerow([csv_cell(row[key]) for key in ("camera_id", "event_id", "time", "animal")] +
                             [csv_cell(" / ".join(row["species"])), row["reviewed"], row["species_source"],
                              csv_cell(" / ".join(row["ai_species"])), csv_cell(" / ".join(row["groups"])), row["group_rule_version"],
-                             csv_cell(json.dumps(row["speciesnet"], ensure_ascii=False)), csv_cell(row["note"])])
+                             csv_cell(json.dumps(row["speciesnet"], ensure_ascii=False)), row["is_test"], row["include_in_statistics"], csv_cell(row["note"])])
         return Response("\ufeff" + output.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="wildlife-observations.csv"'})
 

@@ -89,7 +89,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('API_TOKENを入力してください。')
             data = jpeg_bytes(io.BytesIO(fields.get('file', b'')))
             with requests.Session() as session:
-                receipt = send_frame(session, url, token, camera, sequence, int(index), data)
+                receipt = send_frame(session, url, token, camera, sequence, int(index), data,
+                    include_statistics=field('include_statistics') == 'true',
+                    send_notification=field('send_notification') == 'true')
             # Only return the fields used by the GUI, never upstream diagnostics.
             self.reply(200, {'receipt_id': receipt['receipt_id'],
                              'duplicate': bool(receipt.get('duplicate'))})
