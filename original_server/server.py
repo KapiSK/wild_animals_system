@@ -1024,6 +1024,9 @@ def send_email(subject: str, body: str, attachment_path: str = None, recipients:
     Send an email notification with an optional image attachment.
     If recipients is None, falls back to RECIPIENT_EMAIL env var.
     """
+    if (Path(APP_DIR) / '.disable_notifications').exists():
+        logger.info("Email sending is disabled for this test server.")
+        return False
     if recipients == ["__NONE__"]:
         logger.info("Email sending is disabled for this camera.")
         return False
