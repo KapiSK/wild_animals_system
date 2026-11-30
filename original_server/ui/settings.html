@@ -150,10 +150,18 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}body{background:#eef3f4!impo
  {const p=document.createElement('p');p.textContent='サーバー全体のSpeciesNet未完了ジョブ：'+(d.queue_pending||0)+'件（新規受信・他の一括処理・再試行を含む）';target.append(p);}
  for(const text of ['対象 '+d.total+'枚 / 確認済み '+d.cursor+'枚 / 追加 '+(d.added||0)+'枚 / 状態変更などによる除外 '+(d.changed||0)+'枚', 'ジョブ完了 '+(d.jobs.completed||0)+' / 分類中 '+(d.jobs.processing||0)+' / 待機 '+(d.jobs.queued||0)+' / 再試行待ち '+(d.jobs.retry||0), ...Object.entries(d.skipped||{}).map(([key,n])=>'対象確認時の除外：'+key+' '+n+'件')]){const p=document.createElement('p');p.textContent=text;target.append(p)}
  if(d.capped&&!d.selection?.all_pending){const p=document.createElement('p');p.textContent='上限に達したため対象確認を打ち切りました。追加完了後、同じ条件で残りを確認できます。';target.append(p)}
+ const add=(tag,text,parent=target)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n};
+ const progress=document.createElement('progress');progress.max=Math.max(1,d.total);progress.value=d.cursor||0;progress.style.width='100%';progress.setAttribute('aria-label','現在のバッチのキュー追加進捗');target.append(progress);
+ add('h3','サーバー全体の分類状況・エラー');
+ const counts=d.queue_counts||{};add('p','処理中 '+(counts.processing||0)+'件 / 待機 '+(counts.queued||0)+'件 / 再試行待ち '+(counts.retry||0)+'件 / ジョブ完了 '+(counts.completed||0)+'件（DBに残る全期間の記録。種特定の成功件数とは異なります）');
+ add('p','更新：'+new Date((d.updated_at||0)*1000).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'（日本時間）・処理中は5秒ごとに更新');
+ if((counts.retry||0)>=10)add('p','再試行待ちが10件以上あり、追加を待機しています。下の原因を確認してください。');
+ for(const job of d.queue_details||[]){const card=add('article','');card.className='panel';card.style.overflowWrap='anywhere';add('strong',job.camera+' / '+job.filename,card);add('p',({processing:'処理中',queued:'待機',retry:'再試行待ち'}[job.state]||job.state)+' / 試行 '+job.attempts+'回 / '+job.workflow+' / '+(job.current_batch?'現在のバッチ':'現在のバッチ以外'),card);if(job.retry_seconds!==null)add('p',job.retry_seconds>0?'次の再試行が可能になるまで約'+job.retry_seconds+'秒':'再試行可能（ワーカーの取得待ち）',card);if(job.error)add('p',(job.state==='processing'?'前回のエラー：':'原因：')+job.error,card);}
+ add('p',(d.queue_details||[]).length?'未完了ジョブをエラー優先で最大50件表示。ワーカー停止時は再試行可能でも進みません。':'未完了ジョブはありません。');
  }
  async function act(path,body){if(busy)return;busy=true;if(report)render(report);$('fields').disabled=true;try{const d=await api(path,body);if(path==='/preview')draftChanged=false;render(d)}catch(e){$('status').textContent=e.message}finally{busy=false;if(report){$('fields').disabled=['running','waiting','paused'].includes(report.phase);$('run').disabled=draftChanged||!report.enabled||!report.total||!['preview','paused'].includes(report.phase);$('pause').disabled=!['running','waiting'].includes(report.phase);$('finish').disabled=!['preview','paused','error'].includes(report.phase)}else $('fields').disabled=false}}
  $('form').onsubmit=e=>{e.preventDefault();act('/preview',{camera:$('camera').value.trim(),start:$('start').value||null,end:$('end').value||null,limit:Number($('limit').value),include_test:$('test').checked,all_pending:$('all').checked,recover_legacy:$('recover').checked})};
  for(const [id,action] of [['run','start'],['pause','pause'],['finish','finish']])$(id).onclick=()=>{if(report&&!(action==='start'&&draftChanged))act('/'+action+'?identity='+encodeURIComponent(report.id),{})};
- $('refresh').onclick=()=>act('');setInterval(()=>{if(!document.hidden&&!busy&&report&&(['running','waiting','paused'].includes(report.phase)||(report.phase==='finished'&&((report.queue_pending||0)>0))))act('')},5000);act('');
+ $('refresh').onclick=()=>act('');setInterval(()=>{if(!document.hidden&&!busy&&report&&(['running','waiting','paused'].includes(report.phase)||((report.queue_pending||0)>0)))act('')},5000);act('');
 })();
 </script>

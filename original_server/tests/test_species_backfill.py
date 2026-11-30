@@ -11,6 +11,24 @@ from original_server.species_backfill import Backfill, Selection, install_backfi
 
 
 class BackfillTests(unittest.TestCase):
+    def test_queue_diagnostics_are_bounded_and_hide_raw_errors(self):
+        for i in range(55):
+            self.store.enqueue('diagnostic:'+str(i), 'species',
+                               {'camera_id': 'A', 'filename': str(i)+'.jpg', 'path': '/private/image.jpg'})
+        job = self.store.claim('species')
+        self.store.retry(job, 'Weights only load failed /private/token=secret', delay=60)
+        result = self.service.status()
+        self.assertEqual(result['queue_counts']['retry'], 1)
+        self.assertEqual(result['queue_counts']['queued'], 54)
+        self.assertEqual(len(result['queue_details']), 50)
+        detail = result['queue_details'][0]
+        self.assertEqual(detail['state'], 'retry')
+        self.assertEqual(detail['attempts'], 1)
+        self.assertGreater(detail['retry_seconds'], 0)
+        self.assertIn('互換性', detail['error'])
+        self.assertNotIn('secret', json.dumps(result))
+        self.assertNotIn('/private', json.dumps(result))
+
     def test_legacy_recovery_selects_only_recorded_animal_images(self):
         self.event('one', detections=None, image_summaries={'one.jpg': 'animal: 1'}, source='pi')
         self.event('two', detections=None, image_summaries={'two.jpg': 'No targets'})

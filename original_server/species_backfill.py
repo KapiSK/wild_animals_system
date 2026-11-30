@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 import threading
 import uuid
+import time
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
@@ -38,6 +39,26 @@ class Selection(BaseModel):
 
 def job_key(camera, event, filename):
     return 'species:' + hashlib.sha256('\0'.join((camera, event, filename)).encode()).hexdigest()
+
+
+def error_summary(error):
+    """Public diagnostic categories; never expose paths or credentials in exceptions."""
+    text = str(error or '').lower()
+    if not text:
+        return ''
+    if 'weights only' in text or 'unsupported global' in text:
+        return 'MDモデル読み込みの互換性エラー。修正版コードを反映し、サーバーを再起動してください。'
+    if 'legacy md weights not found' in text:
+        return '旧画像用MDの重みが見つかりません。モデルの配置・設定を確認してください。'
+    if 'out of memory' in text:
+        return 'メモリー不足です。他の処理の負荷と空きメモリーを確認してください。'
+    if 'permission' in text:
+        return 'ファイルのアクセス権限を確認してください。'
+    if 'no space' in text or 'disk full' in text:
+        return '保存先の空き容量が不足しています。'
+    if 'speciesnet:' in text:
+        return 'SpeciesNetの分類に失敗しました。モデル・画像・ワーカーログを確認してください。'
+    return '処理に失敗しました。詳細はspecies-workerのサーバーログを確認してください。'
 
 
 class Backfill:
@@ -164,6 +185,29 @@ class Backfill:
             result['enabled'] = enabled()
             result['queue_pending'] = sum(r['count'] for r in self.store.stats()
                                           if r['kind'] == 'species' and r['state'] != 'done')
+            result['queue_counts'] = {}
+            result['queue_details'] = []
+            now = time.time()
+            with self.store.connect() as db:
+                for row in db.execute("SELECT state, CASE WHEN error IS NULL OR error='' THEN 0 ELSE 1 END AS failed, COUNT(*) AS n FROM jobs WHERE kind='species' GROUP BY state,failed"):
+                    state = 'completed' if row['state'] == 'done' else 'processing' if row['state'] == 'working' else 'retry' if row['failed'] else 'queued'
+                    result['queue_counts'][state] = result['queue_counts'].get(state, 0) + row['n']
+                rows = db.execute("SELECT key,payload,state,attempts,available,error FROM jobs WHERE kind='species' AND state!='done' ORDER BY CASE WHEN error IS NOT NULL THEN 0 ELSE 1 END, available LIMIT 50")
+                current = {i['key'] for i in self.state['items']}
+                for row in rows:
+                    try:
+                        payload = json.loads(row['payload'])
+                    except (ValueError, TypeError):
+                        payload = {}
+                    state = 'processing' if row['state'] == 'working' else 'retry' if row['error'] else 'queued'
+                    result['queue_details'].append({
+                        'camera': payload.get('camera_id', ''), 'event': payload.get('event_id', ''),
+                        'filename': payload.get('filename', ''), 'state': state,
+                        'attempts': row['attempts'], 'current_batch': row['key'] in current,
+                        'workflow': 'MD復元 → SpeciesNet' if payload.get('recover_legacy') else 'SpeciesNet',
+                        'retry_seconds': max(0, int(row['available'] - now)) if state == 'retry' else None,
+                        'error': error_summary(row['error'])})
+            result['updated_at'] = now
             return result
 
     def control(self, action, identity):
