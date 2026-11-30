@@ -47,6 +47,11 @@
   if(latest?.images?.[0]){const img=node('img');img.src=latest.images[0];img.alt='最新観測の画像';img.loading='lazy';img.style.cssText='width:100%;height:130px;object-fit:cover;border-radius:8px';box.append(img)}
   const actions=node('div');actions.className='setup-actions';const edit=node('button',registered?'設定を編集':'このカメラを登録');edit.type='button';edit.onclick=()=>open(source,id);actions.append(edit);
   if(registered){const remove=node('button','登録解除');remove.type='button';remove.onclick=()=>unregister(source,id);actions.append(remove)}
+  const camera=id||source;
+  if(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(camera)){
+   const classify=node('button','過去画像を分類');classify.type='button';
+   classify.onclick=()=>{if(busy||!discard())return;window.dispatchEvent(new CustomEvent('species-backfill-camera',{detail:{camera,name:c.display_name||camera}}))};actions.append(classify);
+  }
   box.append(actions);return box;
  }
  function render(){

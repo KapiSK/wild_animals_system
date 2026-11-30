@@ -107,7 +107,8 @@ class SpeciesClassifier:
         return results
 
     def classify(self, image_path, detections):
-        result = {"model": self.model_name, "threshold": self.threshold,
+        result = {"schema_version": 2, "candidate_limit": 3,
+                  "model": self.model_name, "threshold": self.threshold,
                   "geofencing": bool(self.country), "country": self.country,
                   "classified_at": datetime.now(timezone.utc).isoformat(),
                   "detections": []}
@@ -152,6 +153,9 @@ class SpeciesClassifier:
                         # to a species when the top prediction rolls up to a family.
                         candidates = [top]
                     result["detections"].append({"detection_index": index, "bbox": box,
+                                                 "detector_label": detection.get('label'),
+                                                 "detector_category": detection.get('category'),
+                                                 "detector_confidence": detection.get('conf', detection.get('confidence')),
                                                  "candidates": candidates,
                                                  "raw_candidates": raw_candidates,
                                                  "prediction_source": source,

@@ -10,6 +10,17 @@ BOX = {'category': '0', 'bbox': [0.1, 0.2, 0.3, 0.4]}
 
 
 class SpeciesTests(unittest.TestCase):
+    def test_below_threshold_scores_and_detector_evidence_are_preserved(self):
+        runner = Mock(return_value=[{'classes': [DEER, BOAR], 'scores': [.6, .4]}])
+        result = SpeciesClassifier(runner=runner, threshold=.9).classify('original.jpg', [dict(BOX, conf=.87)])
+        self.assertEqual(result['schema_version'], 2)
+        detection = result['detections'][0]
+        self.assertFalse(detection['accepted'])
+        self.assertEqual([c['score'] for c in detection['raw_candidates']], [.6, .4])
+        self.assertEqual(detection['detector_confidence'], .87)
+        for actual, expected in zip(detection['bbox'], BOX['bbox']):
+            self.assertAlmostEqual(actual, expected)
+
     def test_multiple_animals_top_three_and_threshold(self):
         runner = Mock(return_value=[{'classes': [DEER, BOAR], 'scores': [.9, .1]},
                                    {'classes': [BOAR, DEER], 'scores': [.6, .4]}])

@@ -28,11 +28,13 @@ async function load(failMap=false, failPermissionEditor=false) {
   };
   get.selected=[];
   get.saved=[];
+  get.events=[];
   const context={console:{warn(){}},confirm:()=>true,currentMapping:{},currentCameraAlert:{},
     refreshAvailableCameraIdsFromState(){if(failPermissionEditor)throw Error('permissions unavailable')},
     renderNewUserCameraOptions(){},
     document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:selector=>selector==='.camera-bulk-choice:checked'?get.selected:[]},
-    window:{addEventListener(){}},
+    CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail}},
+    window:{addEventListener(){},dispatchEvent(event){get.events.push(event)}},
     fetch:async (url,options={})=>{
       if(failMap&&url==='/api/camera-map')throw Error('map unavailable');
       if(options.method==='POST'){get.saved.push(JSON.parse(options.body));endpoints[url]=JSON.parse(options.body);return {ok:true,json:async()=>({status:'ok'})}}
@@ -59,6 +61,14 @@ test('mapped camera is not duplicated among unregistered cameras',async()=>{
   const get=await load();
   assert.doesNotMatch(get('camera-discovered').text,/CAM_001/);
   assert.match(get('camera-discovered').text,/historical_camera/);
+});
+test('historical classification shortcut uses storage camera ID',async()=>{
+  const get=await load();
+  const card=get('camera-registered').children[0];
+  const actions=card.children[card.children.length-1];
+  actions.children.find(c=>c.text==='過去画像を分類').onclick();
+  assert.equal(get.events[0].type,'species-backfill-camera');
+  assert.equal(get.events[0].detail.camera,'CAM_001');
 });
 test('bulk registration preserves existing mappings and selected camera ID',async()=>{
   const get=await load();

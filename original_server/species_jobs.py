@@ -79,6 +79,11 @@ def write_result(metadata_dir, payload, result):
 def enqueue_classification(store, camera, event, image_path, result):
     if not enabled() or result.get('speciesnet', {}).get('status') in ('ok', 'no_animals'):
         return
+    animals = [d for d in result.get('detections', [])
+               if str(d.get('label', '')).lower() == 'animal' or
+               (not d.get('label') and str(d.get('category')) == '0')]
+    if not animals:
+        return
     identity = '\0'.join((camera, event, result['filename']))
     key = 'species:' + hashlib.sha256(identity.encode()).hexdigest()
     store.enqueue(key, 'species', {

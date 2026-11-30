@@ -55,6 +55,35 @@ class BackfillTests(unittest.TestCase):
         self.assertEqual(report['skipped']['動物の検出枠なし'], 1)
         self.assertEqual(report['skipped']['テストデータ'], 1)
 
+    def test_selected_camera_does_not_enqueue_other_cameras(self):
+        (self.meta / 'B').mkdir()
+        (self.images / 'B').mkdir()
+        (self.meta / 'B' / 'one.json').write_bytes((self.meta / 'A' / 'one.json').read_bytes())
+        (self.images / 'B' / 'one.jpg').write_bytes(b'fixture')
+        report = self.service.preview(Selection(camera='B'))
+        self.assertEqual(report['total'], 1)
+        self.assertEqual(report['selection']['camera'], 'B')
+        self.assertEqual(self.service.state['items'][0]['payload']['camera_id'], 'B')
+        with patch('original_server.species_backfill.enabled', return_value=True):
+            self.service.control('start', report['id'])
+        self.service.step()
+        self.assertEqual(self.store.stats(), [{'kind': 'species', 'state': 'ready', 'count': 1}])
+
+    def test_all_pending_advances_batches_without_duplicates(self):
+        self.event('two')
+        self.event('three', detections={})
+        report = self.service.preview(Selection(camera='A', limit=1, all_pending=True))
+        with patch('original_server.species_backfill.enabled', return_value=True):
+            self.service.control('start', report['id'])
+            for _ in range(6):
+                self.service.step()
+        status = self.service.status()
+        self.assertEqual(status['phase'], 'finished')
+        self.assertEqual(status['id'], report['id'])
+        self.assertEqual(status['previous_added'], 2)
+        self.assertEqual(status['queue_pending'], 2)
+        self.assertEqual(self.store.stats(), [{'kind': 'species', 'state': 'ready', 'count': 2}])
+
     def test_pause_recovery_and_backpressure(self):
         report = self.service.preview(Selection())
         with patch('original_server.species_backfill.enabled', return_value=True):

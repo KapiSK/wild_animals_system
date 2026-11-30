@@ -118,9 +118,11 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}body{background:#eef3f4!impo
  <h2>過去画像の一括分類</h2>
  <p class="setup-help">動物の検出枠と元画像が残っている未分類画像をSpeciesNetで分類します。分類済み（科まで特定・スコア不足を含む）は上書きしません。検出枠のない古い画像は対象外です。通知の再送や画像の移動は行いません。</p>
  <form id="backfill-form"><fieldset id="backfill-fields" class="setup-fields"><div class="setup-grid">
- <label>カメラID（空欄ですべて）<input id="backfill-camera" placeholder="CAM_001"></label>
- <label>今回の上限画像数<input id="backfill-limit" type="number" min="1" max="500" value="100" required></label>
+ <label>対象カメラ<select id="backfill-camera"><option value="">すべてのカメラ</option></select></label>
+ <label>1回に確認する画像数<input id="backfill-limit" type="number" min="1" max="500" value="100" required></label>
  <label>開始日（日本時間）<input id="backfill-start" type="date"></label><label>終了日（日本時間）<input id="backfill-end" type="date"></label></div>
+ <label><input id="backfill-all" type="checkbox" checked>未推論の対象すべてをバックグラウンドで順次処理する</label>
+ <p class="setup-help">チェック時は指定枚数ずつ対象を探し直し、対象がなくなるまで追加します。カメラ・期間で絞り込めます。MDの動物検出がない画像は対象外です。全クラスではなく上位3候補とスコア、地域補正結果、MD検出枠・スコアを保存するため、後から採用閾値を比較できます。正解率の評価には人による正解ラベルが別途必要です。</p>
  <label><input id="backfill-test" type="checkbox">テストデータも対象に含める</label><button type="submit">対象を確認</button></fieldset></form>
  <p id="backfill-status" role="status" aria-live="polite">未確認</p><div id="backfill-summary"></div>
  <div class="setup-actions"><button type="button" id="backfill-run" disabled>分類待ちへ追加開始</button><button type="button" id="backfill-pause" disabled>追加を一時停止</button><button type="button" id="backfill-finish" disabled>この追加処理を終了</button><button type="button" id="backfill-refresh">進捗を更新</button></div>
@@ -129,17 +131,27 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}body{background:#eef3f4!impo
 <script>
 (()=>{
  const $=id=>document.getElementById('backfill-'+id);
- let report,busy=false;
+ let report,busy=false,draftChanged=false;
+ function invalidate(){draftChanged=true;$('run').disabled=true;$('status').textContent='条件を変更しました。「対象を確認」を押してください。'}
+ function chooseCamera(id,name){let option=Array.from($('camera').options).find(o=>o.value===id);if(!option){option=document.createElement('option');option.value=id;option.textContent=name&&name!==id?name+'（'+id+'）':id;$('camera').append(option)}$('camera').value=id;}
+ async function loadCameras(){try{const r=await fetch('/api/camera-map',{cache:'no-store'});if(!r.ok)throw Error();const d=await r.json();const selected=$('camera').value;for(const c of d.cameras)if(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(c.camera_id))chooseCamera(c.camera_id,c.display_name);$('camera').value=selected;}catch{$('status').textContent='カメラ一覧を取得できません。ページを再読み込みしてください。'}}
+ $('form').addEventListener('input',invalidate);
+ window.addEventListener('species-backfill-camera',e=>{document.getElementById('backfill-setup').scrollIntoView({behavior:'smooth',block:'start'});if(busy||['running','waiting','paused'].includes(report?.phase)){$('status').textContent='現在の追加処理を一時停止・終了してからカメラを変更してください。';return}chooseCamera(e.detail.camera,e.detail.name);invalidate();$('camera').focus();});
+ loadCameras();
  const phases={idle:'未実施',preview:'対象確認済み',running:'分類待ちへ追加中',waiting:'既存の分類処理を待機中',paused:'追加を一時停止中',finished:'追加処理は終了',error:'追加処理エラー'};
  async function api(path,body){const r=await fetch('/api/admin/species-backfill'+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let d;try{d=await r.json()}catch{throw Error('応答を読み取れません。ログイン状態とサーバーログを確認してください。')}if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'入力内容とログイン状態を確認してください。');return d}
  function render(d){report=d;const locked=['running','waiting','paused'].includes(d.phase);$('fields').disabled=busy||locked;$('run').disabled=busy||!d.enabled||!d.total||!['preview','paused'].includes(d.phase);$('pause').disabled=busy||!['running','waiting'].includes(d.phase);$('finish').disabled=busy||!['preview','paused','error'].includes(d.phase);$('run').textContent=d.phase==='paused'?'追加を再開':'分類待ちへ追加開始';
  $('status').textContent=(phases[d.phase]||d.phase)+(d.enabled?'':' / SpeciesNetが無効です')+(d.message?' / '+d.message:'');const target=$('summary');target.replaceChildren();
+ if(draftChanged&&d.phase==='preview'){$('run').disabled=true;$('status').textContent+=' / 条件変更後の対象確認が必要です';}
+ if(d.selection){const p=document.createElement('p');p.textContent='確認済みの条件：'+(d.selection.camera||'すべてのカメラ')+' / '+(d.selection.start||'開始指定なし')+' ～ '+(d.selection.end||'終了指定なし')+' / 上限 '+d.selection.limit+'枚'+(d.selection.include_test?' / テストを含む':'');target.append(p);}
+ if(d.selection?.all_pending){const p=document.createElement('p');p.textContent='一括推論：累計追加 '+((d.previous_added||0)+(d.added||0))+'枚 / 確認バッチ完了 '+(d.completed_batches||0)+'回。下の対象・ジョブ件数は現在のバッチのみです。追加終了後もキュー内の分類は続きます。';target.append(p);}
+ {const p=document.createElement('p');p.textContent='サーバー全体のSpeciesNet未完了ジョブ：'+(d.queue_pending||0)+'件（新規受信・他の一括処理・再試行を含む）';target.append(p);}
  for(const text of ['対象 '+d.total+'枚 / 確認済み '+d.cursor+'枚 / 追加 '+(d.added||0)+'枚 / 状態変更などによる除外 '+(d.changed||0)+'枚', 'ジョブ完了 '+(d.jobs.completed||0)+' / 分類中 '+(d.jobs.processing||0)+' / 待機 '+(d.jobs.queued||0)+' / 再試行待ち '+(d.jobs.retry||0), ...Object.entries(d.skipped||{}).map(([key,n])=>'対象確認時の除外：'+key+' '+n+'件')]){const p=document.createElement('p');p.textContent=text;target.append(p)}
- if(d.capped){const p=document.createElement('p');p.textContent='上限に達したため対象確認を打ち切りました。追加完了後、同じ条件で残りを確認できます。';target.append(p)}
+ if(d.capped&&!d.selection?.all_pending){const p=document.createElement('p');p.textContent='上限に達したため対象確認を打ち切りました。追加完了後、同じ条件で残りを確認できます。';target.append(p)}
  }
- async function act(path,body){if(busy)return;busy=true;if(report)render(report);$('fields').disabled=true;try{render(await api(path,body))}catch(e){$('status').textContent=e.message}finally{busy=false;if(report){$('fields').disabled=['running','waiting','paused'].includes(report.phase);$('run').disabled=!report.enabled||!report.total||!['preview','paused'].includes(report.phase);$('pause').disabled=!['running','waiting'].includes(report.phase);$('finish').disabled=!['preview','paused','error'].includes(report.phase)}else $('fields').disabled=false}}
- $('form').onsubmit=e=>{e.preventDefault();act('/preview',{camera:$('camera').value.trim(),start:$('start').value||null,end:$('end').value||null,limit:Number($('limit').value),include_test:$('test').checked})};
- for(const [id,action] of [['run','start'],['pause','pause'],['finish','finish']])$(id).onclick=()=>{if(report)act('/'+action+'?identity='+encodeURIComponent(report.id),{})};
- $('refresh').onclick=()=>act('');setInterval(()=>{if(!document.hidden&&!busy&&report&&(['running','waiting','paused'].includes(report.phase)||(report.phase==='finished'&&((report.jobs.queued||0)+(report.jobs.processing||0)+(report.jobs.retry||0)>0))))act('')},5000);act('');
+ async function act(path,body){if(busy)return;busy=true;if(report)render(report);$('fields').disabled=true;try{const d=await api(path,body);if(path==='/preview')draftChanged=false;render(d)}catch(e){$('status').textContent=e.message}finally{busy=false;if(report){$('fields').disabled=['running','waiting','paused'].includes(report.phase);$('run').disabled=draftChanged||!report.enabled||!report.total||!['preview','paused'].includes(report.phase);$('pause').disabled=!['running','waiting'].includes(report.phase);$('finish').disabled=!['preview','paused','error'].includes(report.phase)}else $('fields').disabled=false}}
+ $('form').onsubmit=e=>{e.preventDefault();act('/preview',{camera:$('camera').value.trim(),start:$('start').value||null,end:$('end').value||null,limit:Number($('limit').value),include_test:$('test').checked,all_pending:$('all').checked})};
+ for(const [id,action] of [['run','start'],['pause','pause'],['finish','finish']])$(id).onclick=()=>{if(report&&!(action==='start'&&draftChanged))act('/'+action+'?identity='+encodeURIComponent(report.id),{})};
+ $('refresh').onclick=()=>act('');setInterval(()=>{if(!document.hidden&&!busy&&report&&(['running','waiting','paused'].includes(report.phase)||(report.phase==='finished'&&((report.queue_pending||0)>0))))act('')},5000);act('');
 })();
 </script>

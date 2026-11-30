@@ -23,6 +23,7 @@ class Selection(BaseModel):
     end: date | None = None
     limit: int = Field(default=100, ge=1, le=500)
     include_test: bool = False
+    all_pending: bool = False
 
     @model_validator(mode='after')
     def validate_range(self):
@@ -153,6 +154,8 @@ class Backfill:
                         counts['completed' if job['state'] == 'done' else 'processing' if job['state'] == 'working' else 'retry' if job['error'] else 'queued'] += 1
             result['jobs'] = dict(counts)
             result['enabled'] = enabled()
+            result['queue_pending'] = sum(r['count'] for r in self.store.stats()
+                                          if r['kind'] == 'species' and r['state'] != 'done')
             return result
 
     def control(self, action, identity):
@@ -185,7 +188,22 @@ class Backfill:
             if self.state['phase'] not in ('running', 'waiting'):
                 return
             if self.state['cursor'] >= len(self.state['items']):
+                if self.state.get('selection', {}).get('all_pending'):
+                    selection = Selection(**self.state['selection'])
+                    identity = self.state['id']
+                    added = self.state.get('previous_added', 0) + self.state.get('added', 0)
+                    batches = self.state.get('completed_batches', 0) + 1
+                    self.state['phase'] = 'finished'
+                    self.preview(selection)
+                    self.state.update(id=identity, previous_added=added, completed_batches=batches)
+                    self.state['phase'] = 'running' if self.state['items'] else 'finished'
+                    self.save()
+                    return
                 self.state['phase'] = 'finished'
+                self.save()
+                return
+            if not enabled():
+                self.state['phase'] = 'paused'
                 self.save()
                 return
             pending = sum(r['count'] for r in self.store.stats() if r['kind'] == 'species' and r['state'] != 'done')

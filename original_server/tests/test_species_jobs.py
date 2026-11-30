@@ -35,7 +35,7 @@ class SpeciesJobTests(unittest.IsolatedAsyncioTestCase):
         self.image.write_bytes(b'fixture')
         self.store = Store(self.root / 'pipeline.sqlite3')
         self.result = {'camera_id': 'A', 'event_id': 'one', 'filename': 'frame.jpg',
-                       'speciesnet': {'status': 'pending'}, 'detections': []}
+                       'speciesnet': {'status': 'pending'}, 'detections': [{'label': 'animal', 'conf': .92, 'bbox': [0, 0, 1, 1]}]}
         self.prediction = {'status': 'ok', 'detections': [{'accepted': True, 'candidates': [{'name': 'ニホンジカ', 'score': .9}]}]}
 
     def tearDown(self):
@@ -45,6 +45,14 @@ class SpeciesJobTests(unittest.IsolatedAsyncioTestCase):
         with patch.dict('os.environ', {'SPECIESNET_ENABLED': 'true'}):
             enqueue_classification(self.store, 'A', 'one', self.image, self.result)
         return self.store.claim('species')
+
+    async def test_only_md_animals_enter_species_queue(self):
+        self.result['detections'] = [{'label': 'person', 'bbox': [0, 0, 1, 1]}]
+        self.assertIsNone(self.queue())
+        self.result['detections'] = []
+        self.assertIsNone(self.queue())
+        self.result['detections'] = [{'category': 0, 'bbox': [0, 0, 1, 1]}]
+        self.assertIsNotNone(self.queue())
 
     async def test_notification_completes_while_classification_is_blocked(self):
         started, release = threading.Event(), threading.Event()
