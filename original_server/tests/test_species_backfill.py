@@ -11,6 +11,20 @@ from original_server.species_backfill import Backfill, Selection, install_backfi
 
 
 class BackfillTests(unittest.TestCase):
+    def test_legacy_recovery_selects_only_recorded_animal_images(self):
+        self.event('one', detections=None, image_summaries={'one.jpg': 'animal: 1'}, source='pi')
+        self.event('two', detections=None, image_summaries={'two.jpg': 'No targets'})
+        self.assertEqual(self.service.preview(Selection())['total'], 0)
+        report = self.service.preview(Selection(recover_legacy=True))
+        self.assertEqual(report['total'], 1)
+        item = self.service.state['items'][0]['payload']
+        self.assertTrue(item['recover_legacy'])
+        self.assertEqual(item['md_threshold'], .1)
+        with patch('original_server.species_backfill.enabled', return_value=True):
+            self.service.control('start', report['id'])
+            self.service.step()
+        self.assertTrue(self.store.claim('species')['payload']['recover_legacy'])
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

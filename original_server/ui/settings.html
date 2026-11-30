@@ -116,11 +116,13 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}body{background:#eef3f4!impo
 
 <section class="glass-card" id="backfill-setup">
  <h2>過去画像の一括分類</h2>
- <p class="setup-help">動物の検出枠と元画像が残っている未分類画像をSpeciesNetで分類します。分類済み（科まで特定・スコア不足を含む）は上書きしません。検出枠のない古い画像は対象外です。通知の再送や画像の移動は行いません。</p>
+ <p class="setup-help">旧データの「animal: 1」などの記録がある画像は、下の復元オプションでMDを再実行してから分類できます。検出記録自体がない画像は対象外です。元のメタデータは保持し、復元した枠・スコアは分類結果のmd_recoveryに保存します。</p>
+ <p class="setup-help">動物の検出枠と元画像が残っている未分類画像をSpeciesNetで分類します。枠がなくても画像ごとのanimal記録があれば復元オプションで対応できます。分類済み（科まで特定・スコア不足を含む）は上書きしません。通知の再送や画像の移動は行いません。</p>
  <form id="backfill-form"><fieldset id="backfill-fields" class="setup-fields"><div class="setup-grid">
  <label>対象カメラ<select id="backfill-camera"><option value="">すべてのカメラ</option></select></label>
  <label>1回に確認する画像数<input id="backfill-limit" type="number" min="1" max="500" value="100" required></label>
  <label>開始日（日本時間）<input id="backfill-start" type="date"></label><label>終了日（日本時間）<input id="backfill-end" type="date"></label></div>
+ <label><input id="backfill-recover" type="checkbox" checked>旧データの動物検出記録からMDの座標を復元する（別プロセス・CPUで再検出）</label>
  <label><input id="backfill-all" type="checkbox" checked>未推論の対象すべてをバックグラウンドで順次処理する</label>
  <p class="setup-help">チェック時は指定枚数ずつ対象を探し直し、対象がなくなるまで追加します。カメラ・期間で絞り込めます。MDの動物検出がない画像は対象外です。全クラスではなく上位3候補とスコア、地域補正結果、MD検出枠・スコアを保存するため、後から採用閾値を比較できます。正解率の評価には人による正解ラベルが別途必要です。</p>
  <label><input id="backfill-test" type="checkbox">テストデータも対象に含める</label><button type="submit">対象を確認</button></fieldset></form>
@@ -150,7 +152,7 @@ html{scroll-behavior:smooth;scroll-padding-top:24px}body{background:#eef3f4!impo
  if(d.capped&&!d.selection?.all_pending){const p=document.createElement('p');p.textContent='上限に達したため対象確認を打ち切りました。追加完了後、同じ条件で残りを確認できます。';target.append(p)}
  }
  async function act(path,body){if(busy)return;busy=true;if(report)render(report);$('fields').disabled=true;try{const d=await api(path,body);if(path==='/preview')draftChanged=false;render(d)}catch(e){$('status').textContent=e.message}finally{busy=false;if(report){$('fields').disabled=['running','waiting','paused'].includes(report.phase);$('run').disabled=draftChanged||!report.enabled||!report.total||!['preview','paused'].includes(report.phase);$('pause').disabled=!['running','waiting'].includes(report.phase);$('finish').disabled=!['preview','paused','error'].includes(report.phase)}else $('fields').disabled=false}}
- $('form').onsubmit=e=>{e.preventDefault();act('/preview',{camera:$('camera').value.trim(),start:$('start').value||null,end:$('end').value||null,limit:Number($('limit').value),include_test:$('test').checked,all_pending:$('all').checked})};
+ $('form').onsubmit=e=>{e.preventDefault();act('/preview',{camera:$('camera').value.trim(),start:$('start').value||null,end:$('end').value||null,limit:Number($('limit').value),include_test:$('test').checked,all_pending:$('all').checked,recover_legacy:$('recover').checked})};
  for(const [id,action] of [['run','start'],['pause','pause'],['finish','finish']])$(id).onclick=()=>{if(report&&!(action==='start'&&draftChanged))act('/'+action+'?identity='+encodeURIComponent(report.id),{})};
  $('refresh').onclick=()=>act('');setInterval(()=>{if(!document.hidden&&!busy&&report&&(['running','waiting','paused'].includes(report.phase)||(report.phase==='finished'&&((report.queue_pending||0)>0))))act('')},5000);act('');
 })();

@@ -92,7 +92,7 @@ def enqueue_classification(store, camera, event, image_path, result):
         'detections': result.get('detections', [])})
 
 
-async def classify_job(metadata_dir, payload, classifier):
+async def classify_job(metadata_dir, payload, classifier, legacy_detector=None):
     metadata = Path(metadata_dir) / safe_id(payload['camera_id']) / (safe_id(payload['event_id']) + '.json')
     if not metadata.is_file():
         # Event deleted while waiting; never recreate it.
@@ -101,7 +101,24 @@ async def classify_job(metadata_dir, payload, classifier):
         await asyncio.to_thread(write_result, metadata_dir, payload,
                                 {'status': 'error', 'error': 'source_image_missing', 'detections': []})
         return
-    result = await asyncio.to_thread(classifier.classify, payload['path'], payload['detections'])
+    recovery = None
+    detections = payload['detections']
+    if payload.get('recover_legacy'):
+        previous = await asyncio.to_thread(read_results, metadata_dir, payload['camera_id'], payload['event_id'])
+        recovery = previous.get(payload['filename'], {}).get('md_recovery')
+        if recovery is None:
+            if legacy_detector is None:
+                raise RuntimeError('Legacy detector is unavailable')
+            recovery = await asyncio.to_thread(legacy_detector.detect, payload['path'], payload['md_threshold'])
+            recovery['legacy_summary'] = payload.get('legacy_summary', '')
+            if not metadata.is_file():
+                return
+            await asyncio.to_thread(write_result, metadata_dir, payload,
+                                    {'status': 'pending', 'md_recovery': recovery, 'detections': []})
+        detections = recovery['detections']
+    result = await asyncio.to_thread(classifier.classify, payload['path'], detections)
+    if recovery is not None:
+        result['md_recovery'] = recovery
     if not metadata.is_file():
         return
     await asyncio.to_thread(write_result, metadata_dir, payload, result)

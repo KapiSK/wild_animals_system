@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import re
 from pathlib import Path
 import threading
 import uuid
@@ -24,6 +25,7 @@ class Selection(BaseModel):
     limit: int = Field(default=100, ge=1, le=500)
     include_test: bool = False
     all_pending: bool = False
+    recover_legacy: bool = False
 
     @model_validator(mode='after')
     def validate_range(self):
@@ -64,7 +66,7 @@ class Backfill:
             os.fsync(stream.fileno())
         os.replace(temporary, self.path)
 
-    def payload(self, camera, event, filename, meta, results):
+    def payload(self, camera, event, filename, meta, results, recover_legacy=False):
         safe_id(camera); safe_id(event)
         if filename != Path(filename).name or '/' in filename or '\\' in filename:
             raise ValueError('unsafe filename')
@@ -74,10 +76,15 @@ class Backfill:
         result = results.get(filename, {})
         if result.get('status') in ('ok', 'no_animals'):
             return None, '分類済み'
-        detections = meta.get('detections', {}).get(filename, [])
+        detections = (meta.get('detections') or {}).get(filename, [])
         animals = [d for d in detections if d.get('label', '').lower() == 'animal' or
                    (not d.get('label') and str(d.get('category')) == '0')]
         if not animals:
+            summary = (meta.get('image_summaries') or {}).get(filename, '')
+            if recover_legacy and re.search(r'(?:^|,)\s*animal\s*:\s*[1-9]\d*\s*(?:,|$)', summary, re.I):
+                return {'camera_id': camera, 'event_id': event, 'filename': filename,
+                        'path': str(path), 'detections': [], 'recover_legacy': True,
+                        'legacy_summary': summary, 'md_threshold': .1 if meta.get('source') == 'pi' else .25}, None
             return None, '動物の検出枠なし'
         for d in animals:
             box = d.get('bbox', [])
@@ -114,11 +121,12 @@ class Backfill:
                     results = dict(meta.get('speciesnet') or {})
                     results.update(read_results(self.metadata, camera, event))
                     filenames = set(meta.get('detections') or {})
+                    filenames.update(meta.get('image_summaries') or {})
                     filenames.update(str(name).split('/')[-1] for name in meta.get('images', []))
                     if not filenames:
                         skipped['画像情報なし'] += 1
                     for filename in sorted(filenames):
-                        payload, reason = self.payload(camera, event, filename, meta, results)
+                        payload, reason = self.payload(camera, event, filename, meta, results, selection.recover_legacy)
                         if reason:
                             skipped[reason] += 1
                             continue
@@ -223,7 +231,8 @@ class Backfill:
                     return
                 results = dict(meta.get('speciesnet') or {})
                 results.update(read_results(self.metadata, camera, event))
-                fresh, reason = self.payload(camera, event, filename, meta, results)
+                fresh, reason = self.payload(camera, event, filename, meta, results,
+                                             self.state['selection'].get('recover_legacy', False))
                 if fresh and not self.store.job(item['key']):
                     self.store.enqueue(item['key'], 'species', fresh)
                     self.state['added'] += 1

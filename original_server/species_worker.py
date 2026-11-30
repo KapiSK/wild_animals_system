@@ -10,19 +10,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from pipeline_common import Store, worker
 from original_server.species_classifier import SpeciesClassifier
 from original_server.species_jobs import classify_job
+from original_server.legacy_detector import LegacyDetector
 
 
 async def main(database, metadata_dir):
-    # This process never loads MegaDetector or starts the HTTP server.
+    # Legacy MD is loaded only on demand in this isolated CPU process.
     # Torch thread limits apply here only, leaving detection resources unchanged.
     import torch
     torch.set_num_threads(max(1, int(os.getenv('SPECIESNET_CPU_THREADS', '1'))))
     torch.set_num_interop_threads(1)
     classifier = SpeciesClassifier.from_env()
     store = Store(database)
+    legacy_detector = LegacyDetector()
 
     async def handle(payload):
-        await classify_job(metadata_dir, payload, classifier)
+        await classify_job(metadata_dir, payload, classifier, legacy_detector)
 
     await worker(store, 'species', handle)
 

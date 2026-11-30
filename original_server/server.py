@@ -655,6 +655,7 @@ def build_event_metadata_payload(camera_id: str, event_id: str) -> dict | None:
         "best_image": best_image if "/" in best_image else f"{camera_id}/{os.path.basename(best_image)}",
         "images": [path if "/" in path else f"{camera_id}/{path}" for path in selected_images],
         "image_summaries": normalized_summaries or existing_metadata.get("image_summaries", {}),
+        "detections": existing_metadata.get("detections", {}),
         "speciesnet": existing_metadata.get("speciesnet", {}),
         "has_video": bool(video_paths),
         "cycle_time": cycle_time,

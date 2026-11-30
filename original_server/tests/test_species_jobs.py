@@ -24,6 +24,27 @@ def server_function(name, namespace):
 
 
 class SpeciesJobTests(unittest.IsolatedAsyncioTestCase):
+    async def test_legacy_md_evidence_survives_classification_retry(self):
+        payload = {'camera_id': 'A', 'event_id': 'one', 'filename': 'frame.jpg',
+                   'path': str(self.image), 'detections': [], 'recover_legacy': True,
+                   'legacy_summary': 'animal: 1', 'md_threshold': .25}
+        boxes = [{'label': 'animal', 'conf': .8, 'bbox': [0, 0, 1, 1]}]
+        detector = Mock()
+        detector.detect.return_value = {'detections': boxes, 'threshold': .25}
+        classifier = Mock()
+        classifier.classify.return_value = {'status': 'error', 'error': 'temporary', 'detections': []}
+        before = self.meta.read_bytes()
+        with self.assertRaises(RuntimeError):
+            await classify_job(self.metadata, payload, classifier, detector)
+        classifier.classify.return_value = self.prediction.copy()
+        await classify_job(self.metadata, payload, classifier, detector)
+        detector.detect.assert_called_once_with(str(self.image), .25)
+        classifier.classify.assert_called_with(str(self.image), boxes)
+        stored = read_results(self.metadata, 'A', 'one')['frame.jpg']
+        self.assertEqual(stored['md_recovery']['detections'], boxes)
+        self.assertEqual(self.meta.read_bytes(), before)
+        self.assertEqual(self.store.stats(), [])
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
