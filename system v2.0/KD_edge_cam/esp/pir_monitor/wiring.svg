@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="660" viewBox="0 0 1100 660">
+ <rect width="1100" height="660" fill="#f8fafc"/>
+ <style>text{font-family:'Yu Gothic','Meiryo',sans-serif;fill:#152536;font-size:16px}.title{font-size:24px;font-weight:bold}.small{font-size:14px}.box{fill:white;stroke:#66788a;stroke-width:2}.wire{fill:none;stroke-width:3}</style>
+ <text x="35" y="42" class="title">PaPIRs / PIC12F629 → XIAO ESP32S3 USBモニター</text>
+ <text x="35" y="73">3.3Vロジック・全入力を並列観測（XIAOはINPUT設定）</text>
+ <rect x="35" y="115" width="200" height="180" rx="10" class="box"/>
+ <text x="55" y="147" class="title">PaPIRs</text>
+ <text x="55" y="177" class="small">端子順は型番資料で確認</text>
+ <text x="55" y="208">VDD</text><text x="165" y="238">OUT</text><text x="55" y="278">GND</text>
+ <rect x="390" y="115" width="260" height="285" rx="10" class="box"/>
+ <text x="410" y="147" class="title">PIC12F629</text>
+ <text x="410" y="178" class="small">pir_ratio_testを書き込み</text>
+ <text x="410" y="208">VDD（1番）</text><text x="410" y="238">GP2（5番）</text>
+ <text x="410" y="278">VSS（8番）</text><text x="410" y="318">GP4（3番）観測</text>
+ <text x="410" y="358">GP5（2番）結果</text><text x="410" y="386" class="small">GP0（7番）：LOW維持</text>
+ <rect x="810" y="115" width="255" height="285" rx="10" class="box"/>
+ <text x="830" y="147" class="title">XIAO ESP32S3</text>
+ <text x="830" y="178" class="small">USB給電 / pir_monitor</text>
+ <text x="830" y="238">D0 / GPIO1：PIR</text>
+ <text x="830" y="278">GND</text>
+ <text x="830" y="318">D1 / GPIO2：観測</text>
+ <text x="830" y="358">D3 / GPIO4：結果</text>
+ <path class="wire" stroke="#d97706" d="M235 232 H390 M305 232 V95 H765 V232 H810"/>
+ <circle cx="305" cy="232" r="5" fill="#d97706"/>
+ <path class="wire" stroke="#2563eb" d="M650 312 H810"/>
+ <path class="wire" stroke="#9333ea" d="M650 352 H810"/>
+ <path class="wire" stroke="#475569" d="M35 272 H20 V440 H790 V272 H810 M390 272 H370 V440"/>
+ <circle cx="370" cy="440" r="5" fill="#475569"/>
+ <text x="410" y="433">共通GND</text>
+ <path class="wire" stroke="#dc2626" d="M35 202 H10 V470 H350 V202 H390"/>
+ <text x="35" y="496" fill="#dc2626">既存3.3V電源 → PIC・PaPIRs（PIC直近に0.1µF）</text>
+ <path class="wire" stroke="#059669" d="M935 400 V445"/>
+ <rect x="830" y="445" width="225" height="62" rx="8" class="box"/>
+ <text x="850" y="472">PC ← USB-Cケーブル</text><text x="850" y="494" class="small">電源とシリアル通信</text>
+ <text x="35" y="548">● PICのGP4/GP5はLED直列抵抗の「PIC側」から分岐。既存LEDはそのまま使用可能。</text>
+ <text x="35" y="578">● XIAOの3V3/5Vと既存電源は接続しない。電源同士は分離し、GNDを共通にする。</text>
+ <text x="35" y="608">● PIC端子番号は8ピンパッケージ。PaPIRsの型番固有の端子順・負荷条件は要確認。</text>
+ <text x="35" y="638" class="small">信号色：橙=PIR、青=観測マーカー、紫=結果LED、灰=GND、赤=既存3.3V</text>
+</svg>

@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-multipart
+ultralytics
+httpx
+aiofiles
+python-dotenv
+pyftpdlib>=2.0,<3
+paramiko>=3.5,<5

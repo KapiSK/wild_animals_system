@@ -1,0 +1,167 @@
+<style>
+/* Keep existing camera/user controls, with a quieter, responsive settings layout. */
+html{scroll-behavior:smooth;scroll-padding-top:24px}body{background:#eef3f4!important;font-family:system-ui,sans-serif!important}.blob{display:none}.container{max-width:1120px!important}.glass-card{background:#fff!important;border:1px solid #dbe4e5!important;box-shadow:0 3px 14px #163b3610!important;border-radius:16px!important}h1{font-size:2rem!important;color:#183f38!important;text-shadow:none!important}.page-actions a{padding:10px 14px;border-radius:8px}.setup-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.setup-grid label{display:block;margin-bottom:8px}.setup-grid input,.setup-grid select{width:100%;box-sizing:border-box;font:inherit;padding:12px;border:1px solid #aebfbb;border-radius:8px;background:white;color:#18352d}.setup-help{font-size:.95rem;line-height:1.8;color:#536961}.setup-state{padding:14px 18px;border-left:4px solid #21745a;background:#eff8f2;line-height:1.8;margin:16px 0;white-space:pre-line}.setup-state.error{border-color:#b83838;background:#fff0ef;color:#8d2020}.setup-state.pending{border-color:#b48118;background:#fff8e6}.setup-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:20px}.setup-preview{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.setup-preview figure{margin:0;max-width:160px}.setup-preview img{width:150px;height:100px;object-fit:cover;border-radius:8px}.setup-preview figcaption{overflow-wrap:anywhere;font-size:.9rem}.setup-progress{width:100%;height:14px;accent-color:#21745a}.setup-log{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.8}fieldset.setup-fields{border:0;padding:0;margin:0}button:disabled{opacity:.5;cursor:wait}table{display:block;overflow-x:auto}input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #66ac91!important;outline-offset:2px}
+[data-theme="dark"] body{background:#142128!important}[data-theme="dark"] .glass-card{background:#203039!important;border-color:#40565e!important}[data-theme="dark"] h1{color:#d7eee6!important}[data-theme="dark"] .setup-grid input,[data-theme="dark"] .setup-grid select{background:#142128;color:#e5f2ed;border-color:#536a70}[data-theme="dark"] .setup-help{color:#bfd0cc}[data-theme="dark"] .setup-state{background:#183d32;color:#d7eee6}[data-theme="dark"] .setup-state.pending{background:#493a1b;color:#f9e8bc}[data-theme="dark"] .setup-state.error{background:#492424;color:#ffd7d7}
+@media(max-width:760px){.setup-grid{grid-template-columns:1fr}.add-row,.config-grid,.user-access-form{grid-template-columns:1fr!important}.glass-card{padding:20px!important}.container{padding:14px!important}}
+</style>
+
+<section class="glass-card" id="integration-setup">
+ <h2>統合前の引き継ぎチェック</h2>
+ <p class="setup-help">保存先・ファイル件数・カメラ登録・分類状況を読み取り専用で確認します。画像の移動、設定変更、再分類は行いません。データが多い場合は時間がかかるため、必要なときだけ実行してください。</p>
+ <div class="setup-actions"><button type="button" id="integration-run">チェックを実行</button><button type="button" id="integration-download" disabled>結果をJSONで保存</button></div>
+ <p id="integration-status" role="status" aria-live="polite">未実行</p><div id="integration-result"></div>
+ <p class="setup-help">これは引き継ぎ準備用の点検です。画像・動画の内容の破損、外部バックアップ、通知の到着までは検証しません。稼働中の件数は受信や処理によって変動します。隠しファイルと配下のシンボリックリンクは走査しません。</p>
+</section>
+<script>
+(()=>{
+ const $=id=>document.getElementById('integration-'+id);
+ const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
+ let report;
+ const labels={classified:'種まで特定',group_classified:'対策グループまで特定',pending:'分類待ち',error:'分類エラー',not_run:'分類結果なし',higher_taxon:'上位分類のみ',geofenced:'地域補正で上位分類',low_score:'スコア不足',disabled:'分類無効',no_animals:'動物検出なし'};
+ function listing(target,title,values){const details=el('details');details.append(el('summary',title+'（'+values.length+'件）'));const list=el('ul');values.forEach(v=>list.append(el('li',v)));details.append(list);target.append(details)}
+ $('run').onclick=async()=>{
+  $('run').disabled=true;$('download').disabled=true;$('status').textContent='保存先を確認しています…';$('result').replaceChildren();report=null;
+  try{const response=await fetch('/api/admin/integration-check',{cache:'no-store'});let data;try{data=await response.json()}catch{throw Error('応答を読み取れません。ログイン状態・サーバーログを確認してください。')}
+   if(!response.ok)throw Error(data.detail||'チェックに失敗しました。');report=data;
+   const target=$('result');target.append(el('p','カメラ '+data.camera_count+'台 / 読み取れた観測記録 '+data.events+'件'));
+   const table=el('table'),head=el('tr');['対象','保存先','ファイル数','容量（MiB）','走査対象外'].forEach(t=>head.append(el('th',t)));table.append(head);
+   data.stores.forEach(store=>{const row=el('tr');[store.label,store.path,store.exists?store.files:'保存先なし',(store.bytes/1048576).toFixed(1),store.ignored].forEach(t=>row.append(el('td',String(t))));table.append(row)});target.append(table);
+   listing(target,'未登録カメラ',data.unregistered);listing(target,'位置未設定・確認が必要なカメラ',data.unlocated);
+   listing(target,'複数の送信元が同じ管理用IDを使用',data.duplicate_ids.map(d=>d.id+' ← '+d.sources.join(', ')));
+   target.append(el('p','同じ管理用IDへの集約が意図した設定なら変更は不要です。'));
+   listing(target,'分類状況',Object.entries(data.classification_counts).map(([key,count])=>(labels[key]||key)+'：'+count+'件'));
+   listing(target,'読み込みの問題（最大50件を表示）',data.issues);
+   $('status').textContent='確認完了：'+new Date(data.checked_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'（日本時間） / 読み込みの問題 '+data.issue_count+'件';$('download').disabled=false;
+  }catch(e){$('status').textContent=e.message}finally{$('run').disabled=false}
+ };
+ $('download').onclick=()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='integration-check.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+})();
+</script>
+
+<section class="glass-card" id="location-setup">
+ <div class="card-header"><h2>カメラの位置・表示名</h2></div>
+ <p class="setup-help">登録済みのカメラを選び、緯度・経度を入力するか地図をクリックしてください。位置と表示名は観測データのカメラIDを変更せずに保存します。</p>
+ <p><a href="/map" target="_blank" rel="noopener">カメラ地図を大きく開く</a></p>
+ <iframe src="/map?embed=1" title="カメラ位置の登録地図" loading="lazy" style="width:100%;height:880px;border:1px solid #c7d6d0;border-radius:10px"></iframe>
+</section>
+<section class="glass-card" id="runtime-setup">
+ <div class="card-header"><h2>メール・動物分類の設定</h2></div>
+ <p class="setup-help">この枠の設定はまとめて保存します。保存後はサーバーを再起動すると反映されます。カメラ登録・通知先リスト・閲覧権限は、それぞれの操作で保存されます。</p>
+ <div id="runtime-status" class="setup-state" role="status">設定を読み込んでいます…</div>
+ <form id="runtime-form"><fieldset id="runtime-fields" class="setup-fields" disabled>
+ <h3>メールの送信と宛先</h3>
+ <div class="setup-grid">
+  <div><label for="cfg-SENDER_EMAIL">送信元メールアドレス</label><input id="cfg-SENDER_EMAIL" type="email"></div>
+  <div><label for="cfg-RECIPIENT_EMAIL">標準の通知先（カンマ区切り）</label><input id="cfg-RECIPIENT_EMAIL" type="text"></div>
+  <div><label for="cfg-SMTP_SERVER">SMTPサーバー</label><input id="cfg-SMTP_SERVER" required></div>
+  <div><label for="cfg-SMTP_PORT">SMTPポート</label><input id="cfg-SMTP_PORT" type="number" min="1" max="65535" required><p class="setup-help">現在の送信方式はSTARTTLSです（通常587）。</p></div>
+  <div><label for="cfg-SENDER_PASSWORD">メール送信用パスワード</label><input id="cfg-SENDER_PASSWORD" type="password" autocomplete="new-password" placeholder="変更するときだけ入力"><p id="password-state" class="setup-help"></p></div>
+ </div>
+ <h3>SpeciesNetによる動物種の分類</h3>
+ <p class="setup-help">通知と別のプロセスで分類します。動物検出の通知は分類の完了を待ちません。</p>
+ <div class="setup-grid">
+  <div><label for="cfg-SPECIESNET_ENABLED">自動分類</label><select id="cfg-SPECIESNET_ENABLED"><option value="true">有効</option><option value="false">無効</option></select></div>
+  <div><label for="cfg-SPECIESNET_COUNTRY">撮影地域</label><select id="cfg-SPECIESNET_COUNTRY"><option value="JPN">日本（JPN）</option><option value="">地域制限なし</option></select></div>
+  <div><label for="cfg-SPECIESNET_MIN_CONF">種として採用する最小スコア</label><input id="cfg-SPECIESNET_MIN_CONF" type="number" min="0" max="1" step="0.01" required><p class="setup-help">標準は0.80。実測の正解率を表す値ではありません。</p></div>
+  <div><label for="cfg-SPECIESNET_DEVICE">分類に使用するデバイス</label><input id="cfg-SPECIESNET_DEVICE" required placeholder="cpu"><p class="setup-help">標準は cpu。専用GPUがある場合は cuda:1 などを指定できます。</p></div>
+  <div><label for="cfg-SPECIESNET_CPU_THREADS">分類用CPUスレッド数</label><input id="cfg-SPECIESNET_CPU_THREADS" type="number" min="1" max="8" required><p class="setup-help">通知・検出処理への負荷を抑えるため、1を推奨します。</p></div>
+ </div>
+ <p class="setup-help">「日本」は公式の生息地域ルールを適用します。地域外の種は科などの上位分類にまとめ、種別統計では未分類として扱います。ルールがない種は除外できないため、日本の動物だけを完全に保証するものではありません。元の候補も記録に残します。</p>
+ <p class="setup-help">変更は再起動後に処理する画像から適用されます。過去の分類結果は自動で再計算しません。</p>
+ <div class="setup-actions"><button type="submit" class="btn">メール・分類設定を保存</button><button type="button" class="btn btn-secondary" id="japan-preset">日本向けの推奨値を入力</button></div>
+ </fieldset></form>
+ <details style="margin-top:18px"><summary>反映方法・現在の稼働設定</summary><p class="setup-help">今回のテスト実機では、SSHで次を実行してください。他の環境ではサービス名を合わせてください。</p><pre>sudo systemctl restart wild-animal-server-local</pre><button class="btn btn-secondary" type="button" id="reload-runtime">設定状態を再確認</button><p id="active-settings" class="setup-help"></p></details>
+</section>
+<section class="glass-card" id="test-setup">
+ <div class="card-header"><h2>画像を送って動作確認</h2></div>
+ <p class="setup-help">このサーバーへ画像を送り、受信・検出・分類・統計を確認できます。管理者ログインを使うためAPI_TOKENの入力は不要です。通知メールは下のチェックをオンにした場合に送られます。</p>
+ <fieldset id="setup-test-fields" class="setup-fields"><div class="setup-grid"><div><label for="setup-test-camera">テスト用カメラID</label><input id="setup-test-camera" value="testcam01"></div><div><label for="setup-test-images">画像1枚または3枚（1枚20 MiB以下）</label><input id="setup-test-images" type="file" accept="image/*" multiple></div></div></fieldset>
+ <p class="setup-help">1枚の場合は同じ画像を3枚分として送信します。結果は統計の「データ対象：テストのみ」で確認できます。</p>
+ <label><input id="setup-test-statistics" type="checkbox">通常の統計に含める</label><label><input id="setup-test-notify" type="checkbox">通知メールを送る</label><p class="setup-help">テストデータとして記録します。初期設定では通常の統計から除外し、メール通知しません。</p><div id="setup-test-preview" class="setup-preview"></div><progress class="setup-progress" id="setup-test-progress" max="3" value="0"></progress>
+ <div class="setup-actions"><button class="btn" id="setup-test-send">テストイベントを送信</button><button class="btn btn-secondary" id="setup-test-retry" hidden>同じイベントを再送</button><a href="/gallery" target="_blank" rel="noopener">ギャラリー</a><a href="/dashboard?data_scope=test" target="_blank" rel="noopener">テストの統計</a></div>
+ <p id="setup-test-status" role="status" class="setup-log">画像を選択してください。</p>
+</section>
+<script>
+(()=>{
+ const $=id=>document.getElementById(id);
+ const keys=['SENDER_EMAIL','RECIPIENT_EMAIL','SMTP_SERVER','SMTP_PORT','SENDER_PASSWORD','SPECIESNET_ENABLED','SPECIESNET_COUNTRY','SPECIESNET_MIN_CONF','SPECIESNET_DEVICE','SPECIESNET_CPU_THREADS'];
+ const numbers=new Set(['SMTP_PORT','SPECIESNET_MIN_CONF','SPECIESNET_CPU_THREADS']);
+ let savedState=null;
+ function message(text,kind=''){const el=$('runtime-status');el.textContent=text;el.className='setup-state '+kind;}
+ async function api(url,options){const res=await fetch(url,options);let data;try{data=await res.json()}catch{throw Error('応答を読み込めません。ログイン状態を確認してください。')}
+  if(!res.ok){if(Array.isArray(data.detail))throw Error(data.detail.map(e=>`${e.loc.slice(1).join('.')}: ${e.msg}`).join('\n'));throw Error(data.detail||'処理に失敗しました。')}return data;}
+ function render(data){savedState=data;for(const key of keys)if(key!=='SENDER_PASSWORD')$('cfg-'+key).value=String(data.saved[key]);$('cfg-SENDER_PASSWORD').value='';
+  $('password-state').textContent=data.saved.password_configured?'登録済みです。空欄で保存すると現在の値を維持します。':'未登録です。メール送信には設定が必要です。';
+  const a=data.active;$('active-settings').textContent=`稼働中：自動分類 ${a.SPECIESNET_ENABLED?'有効':'無効'} / 地域 ${a.SPECIESNET_COUNTRY||'制限なし'} / 最小スコア ${a.SPECIESNET_MIN_CONF} / ${a.SPECIESNET_DEVICE} / CPU ${a.SPECIESNET_CPU_THREADS}スレッド`;
+  message(data.restart_required?'保存済みの変更があります。サーバーを再起動して反映してください。':'保存済みの設定と稼働中の設定は一致しています。',data.restart_required?'pending':'');$('runtime-fields').disabled=false;}
+ async function load(){try{render(await api('/api/config/runtime'))}catch(e){message(e.message,'error')}}
+ $('runtime-form').addEventListener('input',()=>message('未保存の変更があります。設定を保存してください。','pending'));
+ $('japan-preset').onclick=()=>{for(const [key,value] of Object.entries({SPECIESNET_ENABLED:'true',SPECIESNET_COUNTRY:'JPN',SPECIESNET_MIN_CONF:'0.8',SPECIESNET_DEVICE:'cpu',SPECIESNET_CPU_THREADS:'1'}))$('cfg-'+key).value=value;message('日本向けの値を入力しました。保存後にサーバーを再起動してください。','pending')};
+ $('runtime-form').onsubmit=async e=>{e.preventDefault();const data={};for(const key of keys){const value=$('cfg-'+key).value;data[key]=numbers.has(key)?Number(value):key==='SPECIESNET_ENABLED'?value==='true':value;}$('runtime-fields').disabled=true;try{render(await api('/api/config/runtime',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}))}catch(e){message(e.message,'error')}finally{$('runtime-fields').disabled=false}};
+ $('reload-runtime').onclick=load;load();
+ let previews=[],job=null,busy=false;
+ $('setup-test-images').onchange=()=>{previews.forEach(URL.revokeObjectURL);previews=[];$('setup-test-preview').replaceChildren();job=null;$('setup-test-retry').hidden=true;for(const file of [...$('setup-test-images').files].slice(0,3)){const fig=document.createElement('figure'),img=document.createElement('img'),cap=document.createElement('figcaption');img.src=URL.createObjectURL(file);previews.push(img.src);img.alt=file.name;cap.textContent=file.name;fig.append(img,cap);$('setup-test-preview').append(fig)}};
+ async function test(retry=false){if(busy)return;const status=$('setup-test-status');
+  if(!retry){const files=[...$('setup-test-images').files],camera=$('setup-test-camera').value.trim();if(![1,3].includes(files.length)){status.textContent='画像は1枚または3枚を選んでください。';return}if(files.some(f=>f.size>20*1024*1024)){status.textContent='画像は1枚20 MiB以下にしてください。';return}if(!/^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/.test(camera)||camera.includes('X')){status.textContent='カメラIDは英数字とハイフンで指定してください（大文字Xを除く）。';return}
+   job={include_statistics:$('setup-test-statistics').checked,send_notification:$('setup-test-notify').checked,camera,sequence:String(Date.now())+String(crypto.getRandomValues(new Uint32Array(1))[0]).padStart(10,'0'),files:files.length===1?[files[0],files[0],files[0]]:files};}
+  busy=true;$('setup-test-statistics').disabled=true;$('setup-test-notify').disabled=true;$('setup-test-fields').disabled=true;$('setup-test-send').disabled=true;$('setup-test-retry').disabled=true;$('setup-test-retry').hidden=true;$('setup-test-progress').value=0;const lines=[`カメラ ${job.camera} / イベント ${job.sequence}`];
+  try{for(let i=0;i<3;i++){status.textContent=lines.join('\n')+`\n${i+1}/3枚目を送信中…`;const body=new FormData();body.append('include_statistics',String(job.include_statistics));body.append('send_notification',String(job.send_notification));body.append('file',job.files[i]);body.append('camera',job.camera);body.append('sequence',job.sequence);body.append('index',String(i+1));const result=await api('/api/admin/test-image',{method:'POST',body});if(result.status!=='ok')throw Error('受領を確認できませんでした。');lines.push(`${i+1}/3 受領済み${result.duplicate?'（重複）':''}`);$('setup-test-progress').value=i+1;}
+   status.textContent=lines.join('\n')+'\n受領完了。検出・分類は非同期です。ギャラリーと統計を更新してください。';
+  }catch(e){status.textContent=lines.join('\n')+'\n'+e.message+'\n同じイベントを再送できます。';$('setup-test-retry').hidden=false}finally{busy=false;$('setup-test-statistics').disabled=false;$('setup-test-notify').disabled=false;$('setup-test-fields').disabled=false;$('setup-test-send').disabled=false;$('setup-test-retry').disabled=false}}
+ $('setup-test-send').onclick=()=>test();$('setup-test-retry').onclick=()=>test(true);
+ // Follow the setup order while retaining the existing user administration controls.
+ document.addEventListener('DOMContentLoaded',()=>{const access=document.getElementById('access-setup')?.closest('.glass-card');if(access)access.after($('test-setup'));});
+})();
+</script>
+
+<section class="glass-card" id="backfill-setup">
+ <h2>過去画像の一括分類</h2>
+ <p class="setup-help">旧データの「animal: 1」などの記録がある画像は、下の復元オプションでMDを再実行してから分類できます。検出記録自体がない画像は対象外です。元のメタデータは保持し、復元した枠・スコアは分類結果のmd_recoveryに保存します。</p>
+ <p class="setup-help">動物の検出枠と元画像が残っている未分類画像をSpeciesNetで分類します。枠がなくても画像ごとのanimal記録があれば復元オプションで対応できます。分類済み（科まで特定・スコア不足を含む）は上書きしません。通知の再送や画像の移動は行いません。</p>
+ <form id="backfill-form"><fieldset id="backfill-fields" class="setup-fields"><div class="setup-grid">
+ <label>対象カメラ<select id="backfill-camera"><option value="">すべてのカメラ</option></select></label>
+ <label>1回に確認する画像数<input id="backfill-limit" type="number" min="1" max="500" value="100" required></label>
+ <label>開始日（日本時間）<input id="backfill-start" type="date"></label><label>終了日（日本時間）<input id="backfill-end" type="date"></label></div>
+ <label><input id="backfill-recover" type="checkbox" checked>旧データの動物検出記録からMDの座標を復元する（別プロセス・CPUで再検出）</label>
+ <label><input id="backfill-all" type="checkbox" checked>未推論の対象すべてをバックグラウンドで順次処理する</label>
+ <p class="setup-help">チェック時は指定枚数ずつ対象を探し直し、対象がなくなるまで追加します。カメラ・期間で絞り込めます。MDの動物検出がない画像は対象外です。全クラスではなく上位3候補とスコア、地域補正結果、MD検出枠・スコアを保存するため、後から採用閾値を比較できます。正解率の評価には人による正解ラベルが別途必要です。</p>
+ <label><input id="backfill-test" type="checkbox">テストデータも対象に含める</label><button type="submit">対象を確認</button></fieldset></form>
+ <p id="backfill-status" role="status" aria-live="polite">未確認</p><div id="backfill-summary"></div>
+ <div class="setup-actions"><button type="button" id="backfill-run" disabled>分類待ちへ追加開始</button><button type="button" id="backfill-pause" disabled>追加を一時停止</button><button type="button" id="backfill-finish" disabled>この追加処理を終了</button><button type="button" id="backfill-refresh">進捗を更新</button></div>
+ <p class="setup-help">一時停止・終了で止まるのは新しい追加だけです。追加済みの分類は続きます。待ち行列が10件以上ある間は追加を待機します。サーバー再起動後は追加が一時停止となるので、再開してください。「追加完了」は分類の完了ではありません。</p>
+</section>
+<script>
+(()=>{
+ const $=id=>document.getElementById('backfill-'+id);
+ let report,busy=false,draftChanged=false;
+ function invalidate(){draftChanged=true;$('run').disabled=true;$('status').textContent='条件を変更しました。「対象を確認」を押してください。'}
+ function chooseCamera(id,name){let option=Array.from($('camera').options).find(o=>o.value===id);if(!option){option=document.createElement('option');option.value=id;option.textContent=name&&name!==id?name+'（'+id+'）':id;$('camera').append(option)}$('camera').value=id;}
+ async function loadCameras(){try{const r=await fetch('/api/camera-map',{cache:'no-store'});if(!r.ok)throw Error();const d=await r.json();const selected=$('camera').value;for(const c of d.cameras)if(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(c.camera_id))chooseCamera(c.camera_id,c.display_name);$('camera').value=selected;}catch{$('status').textContent='カメラ一覧を取得できません。ページを再読み込みしてください。'}}
+ $('form').addEventListener('input',invalidate);
+ window.addEventListener('species-backfill-camera',e=>{document.getElementById('backfill-setup').scrollIntoView({behavior:'smooth',block:'start'});if(busy||['running','waiting','paused'].includes(report?.phase)){$('status').textContent='現在の追加処理を一時停止・終了してからカメラを変更してください。';return}chooseCamera(e.detail.camera,e.detail.name);invalidate();$('camera').focus();});
+ loadCameras();
+ const phases={idle:'未実施',preview:'対象確認済み',running:'分類待ちへ追加中',waiting:'既存の分類処理を待機中',paused:'追加を一時停止中',finished:'追加処理は終了',error:'追加処理エラー'};
+ async function api(path,body){const r=await fetch('/api/admin/species-backfill'+path,body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});let d;try{d=await r.json()}catch{throw Error('応答を読み取れません。ログイン状態とサーバーログを確認してください。')}if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'入力内容とログイン状態を確認してください。');return d}
+ function render(d){report=d;const locked=['running','waiting','paused'].includes(d.phase);$('fields').disabled=busy||locked;$('run').disabled=busy||!d.enabled||!d.total||!['preview','paused'].includes(d.phase);$('pause').disabled=busy||!['running','waiting'].includes(d.phase);$('finish').disabled=busy||!['preview','paused','error'].includes(d.phase);$('run').textContent=d.phase==='paused'?'追加を再開':'分類待ちへ追加開始';
+ $('status').textContent=(phases[d.phase]||d.phase)+(d.enabled?'':' / SpeciesNetが無効です')+(d.message?' / '+d.message:'');const target=$('summary');target.replaceChildren();
+ if(draftChanged&&d.phase==='preview'){$('run').disabled=true;$('status').textContent+=' / 条件変更後の対象確認が必要です';}
+ if(d.selection){const p=document.createElement('p');p.textContent='確認済みの条件：'+(d.selection.camera||'すべてのカメラ')+' / '+(d.selection.start||'開始指定なし')+' ～ '+(d.selection.end||'終了指定なし')+' / 上限 '+d.selection.limit+'枚'+(d.selection.include_test?' / テストを含む':'');target.append(p);}
+ if(d.selection?.all_pending){const p=document.createElement('p');p.textContent='一括推論：累計追加 '+((d.previous_added||0)+(d.added||0))+'枚 / 確認バッチ完了 '+(d.completed_batches||0)+'回。下の対象・ジョブ件数は現在のバッチのみです。追加終了後もキュー内の分類は続きます。';target.append(p);}
+ {const p=document.createElement('p');p.textContent='サーバー全体のSpeciesNet未完了ジョブ：'+(d.queue_pending||0)+'件（新規受信・他の一括処理・再試行を含む）';target.append(p);}
+ for(const text of ['対象 '+d.total+'枚 / 確認済み '+d.cursor+'枚 / 追加 '+(d.added||0)+'枚 / 状態変更などによる除外 '+(d.changed||0)+'枚', 'ジョブ完了 '+(d.jobs.completed||0)+' / 分類中 '+(d.jobs.processing||0)+' / 待機 '+(d.jobs.queued||0)+' / 再試行待ち '+(d.jobs.retry||0), ...Object.entries(d.skipped||{}).map(([key,n])=>'対象確認時の除外：'+key+' '+n+'件')]){const p=document.createElement('p');p.textContent=text;target.append(p)}
+ if(d.capped&&!d.selection?.all_pending){const p=document.createElement('p');p.textContent='上限に達したため対象確認を打ち切りました。追加完了後、同じ条件で残りを確認できます。';target.append(p)}
+ const add=(tag,text,parent=target)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n};
+ const progress=document.createElement('progress');progress.max=Math.max(1,d.total);progress.value=d.cursor||0;progress.style.width='100%';progress.setAttribute('aria-label','現在のバッチのキュー追加進捗');target.append(progress);
+ add('h3','サーバー全体の分類状況・エラー');
+ const counts=d.queue_counts||{};add('p','処理中 '+(counts.processing||0)+'件 / 待機 '+(counts.queued||0)+'件 / 再試行待ち '+(counts.retry||0)+'件 / ジョブ完了 '+(counts.completed||0)+'件（DBに残る全期間の記録。種特定の成功件数とは異なります）');
+ add('p','更新：'+new Date((d.updated_at||0)*1000).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'（日本時間）・処理中は5秒ごとに更新');
+ if((counts.retry||0)>=10)add('p','再試行待ちが10件以上あり、追加を待機しています。下の原因を確認してください。');
+ for(const job of d.queue_details||[]){const card=add('article','');card.className='panel';card.style.overflowWrap='anywhere';add('strong',job.camera+' / '+job.filename,card);add('p',({processing:'処理中',queued:'待機',retry:'再試行待ち'}[job.state]||job.state)+' / 試行 '+job.attempts+'回 / '+job.workflow+' / '+(job.current_batch?'現在のバッチ':'現在のバッチ以外'),card);if(job.retry_seconds!==null)add('p',job.retry_seconds>0?'次の再試行が可能になるまで約'+job.retry_seconds+'秒':'再試行可能（ワーカーの取得待ち）',card);if(job.error)add('p',(job.state==='processing'?'前回のエラー：':'原因：')+job.error,card);}
+ add('p',(d.queue_details||[]).length?'未完了ジョブをエラー優先で最大50件表示。ワーカー停止時は再試行可能でも進みません。':'未完了ジョブはありません。');
+ }
+ async function act(path,body){if(busy)return;busy=true;if(report)render(report);$('fields').disabled=true;try{const d=await api(path,body);if(path==='/preview')draftChanged=false;render(d)}catch(e){$('status').textContent=e.message}finally{busy=false;if(report){$('fields').disabled=['running','waiting','paused'].includes(report.phase);$('run').disabled=draftChanged||!report.enabled||!report.total||!['preview','paused'].includes(report.phase);$('pause').disabled=!['running','waiting'].includes(report.phase);$('finish').disabled=!['preview','paused','error'].includes(report.phase)}else $('fields').disabled=false}}
+ $('form').onsubmit=e=>{e.preventDefault();act('/preview',{camera:$('camera').value.trim(),start:$('start').value||null,end:$('end').value||null,limit:Number($('limit').value),include_test:$('test').checked,all_pending:$('all').checked,recover_legacy:$('recover').checked})};
+ for(const [id,action] of [['run','start'],['pause','pause'],['finish','finish']])$(id).onclick=()=>{if(report&&!(action==='start'&&draftChanged))act('/'+action+'?identity='+encodeURIComponent(report.id),{})};
+ $('refresh').onclick=()=>act('');setInterval(()=>{if(!document.hidden&&!busy&&report&&(['running','waiting','paused'].includes(report.phase)||((report.queue_pending||0)>0)))act('')},5000);act('');
+})();
+</script>

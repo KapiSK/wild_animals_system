@@ -21,3 +21,7 @@ transfer_secrets.h
 camera_ed25519
 .env.transfer
 .build/
+
+/original_server.zip
+
+/original_server.zip
