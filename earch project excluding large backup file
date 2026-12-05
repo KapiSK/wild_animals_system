@@ -1,0 +1,240 @@
+ .gitignore                                         |    4 [32m+[m
+ KD_edge_cam.zip                                    |  Bin [31m0[m -> [32m94438[m bytes
+ KD_edge_cam/pic/main.c                             |  202 [31m-[m
+ .../1-s2.0-S0048969726005905-main.pdf"             |  Bin [31m0[m -> [32m5046449[m bytes
+ .../1-s2.0-S2542660523002809-main.pdf"             |  Bin [31m0[m -> [32m1879681[m bytes
+ dual_cpu_project/pic/main.c                        |  212 [31m-[m
+ esp/camera/camera.ino                              | 1816 [31m--------[m
+ esp/camera/camera_pins.h                           |  299 [31m--[m
+ esp/camera_server/camera_pins.h                    |  299 [31m--[m
+ esp/camera_server/camera_server.ino                |  286 [31m--[m
+ esp/cds_test/cds_test.ino                          |   19 [31m-[m
+ esp/flash_test/flash_test.ino                      |   28 [31m-[m
+ esp/sd_test/sd_test.ino                            |   91 [31m-[m
+ esp_ex/camera/camera.ino                           | 1661 [31m-------[m
+ esp_ex/camera/camera_pins.h                        |  299 [31m--[m
+ esp_ex/camera/fix.py                               |   92 [31m-[m
+ esp_ex/camera_server/camera_pins.h                 |  299 [31m--[m
+ esp_ex/camera_server/camera_server.ino             |  286 [31m--[m
+ esp_ex/cds_test/cds_test.ino                       |   19 [31m-[m
+ esp_ex/deepsleep_test/deepsleep_test.ino           |   64 [31m-[m
+ esp_ex/flash_test/flash_test.ino                   |   28 [31m-[m
+ esp_ex/sd_test/sd_test.ino                         |   91 [31m-[m
+ esp_ex/startup_brightness_test/camera_pins.h       |  299 [31m--[m
+ .../startup_brightness_test.ino                    |  144 [31m-[m
+ pi/camera_startup_test.py                          |   77 [31m-[m
+ pi/detector.py                                     |   39 [31m-[m
+ pi/main.py                                         |  501 [31m--[m
+ {KD_edge_cam => system v1.0/KD_edge_cam}/BUILD.md  |    0
+ {KD_edge_cam => system v1.0/KD_edge_cam}/README.md |    0
+ .../KD_edge_cam}/build_camera.ps1                  |    0
+ .../KD_edge_cam}/esp/camera/camera.ino             |    0
+ .../KD_edge_cam}/esp/camera/camera_pins.h          |    0
+ .../KD_edge_cam}/esp/camera/fix.py                 |    0
+ .../KD_edge_cam}/esp/camera/fix_dual.py            |    0
+ .../KD_edge_cam}/esp/camera/fix_dual_2.py          |    0
+ .../KD_edge_cam}/esp/camera/fix_dual_3.py          |    0
+ .../KD_edge_cam}/esp/camera/ftp_transport.h        |    0
+ .../KD_edge_cam}/esp/camera/sftp_protocol.h        |    0
+ .../KD_edge_cam}/esp/camera/sftp_transport.h       |    0
+ .../KD_edge_cam}/esp/camera/transfer_config.h      |    0
+ .../esp/camera/transfer_secrets.h.example          |    0
+ .../esp/camera_s3_plus/camera/camera.ino           |    0
+ .../esp/camera_s3_plus/camera/camera_pins.h        |    0
+ .../KD_edge_cam}/esp/camera_s3_plus/fix.py         |    0
+ .../KD_edge_cam}/esp/camera_s3_plus/fix_dual.py    |    0
+ .../KD_edge_cam}/esp/camera_s3_plus/fix_dual_2.py  |    0
+ .../KD_edge_cam}/esp/camera_s3_plus/fix_dual_3.py  |    0
+ .../KD_edge_cam}/esp/pir_monitor/README.md         |    0
+ .../KD_edge_cam}/esp/pir_monitor/pir_monitor.ino   |    0
+ .../KD_edge_cam}/esp/pir_monitor/wiring.svg        |    0
+ .../KD_edge_cam}/esp/rssi_mapper/camera_pins.h     |    0
+ .../KD_edge_cam}/esp/rssi_mapper/rssi_mapper.ino   |    0
+ system v1.0/KD_edge_cam/pic/main.c                 |  189 [32m+[m
+ .../KD_edge_cam}/pic/pir_ratio_test/README.md      |    0
+ .../KD_edge_cam}/pic/pir_ratio_test/build.ps1      |    0
+ .../KD_edge_cam}/pic/pir_ratio_test/main.c         |    0
+ .../KD_edge_cam}/pic/pir_ratio_test/results.csv    |    0
+ .../KD_pi_server}/.env.sftp-inbox.example          |    0
+ .../KD_pi_server}/.env.sftp.example                |    0
+ .../KD_pi_server}/.env.transfer.example            |    0
+ .../KD_pi_server}/.gitignore                       |    0
+ .../KD_pi_server}/CAMERA_SFTP.md                   |    0
+ .../KD_pi_server}/README.md                        |    0
+ .../KD_pi_server}/detector.py                      |    0
+ {KD_pi_server => system v1.0/KD_pi_server}/main.py |    0
+ .../KD_pi_server}/requirements.txt                 |    0
+ .../KD_pi_server}/setup_pi_services.sh             |    0
+ .../KD_pi_server}/test.jpg                         |  Bin
+ .../KD_pi_server}/test_camera_sftp.py              |    0
+ .../original_server}/.env.speciesnet.example       |    0
+ .../original_server}/.env.transfer.example         |    0
+ .../original_server}/README.md                     |    0
+ .../original_server}/camera_map.py                 |    0
+ .../original_server}/camera_registration.py        |    0
+ .../original_server}/integration_check.py          |    0
+ .../original_server}/legacy_detector.py            |    0
+ .../original_server}/mac_mapping.json              |    0
+ .../original_server}/observations.py               |    0
+ .../original_server}/requirements.txt              |    0
+ .../original_server}/runtime_settings.py           |    0
+ .../original_server}/server.log                    |    0
+ .../original_server}/server.py                     |    0
+ .../original_server}/setup_cloud_services.sh       |    0
+ .../original_server}/setup_local_linux_service.sh  |    0
+ .../original_server}/setup_local_test.py           |    0
+ .../original_server}/setup_venv.bat                |    0
+ .../original_server}/setup_venv.sh                 |    0
+ .../original_server}/species_backfill.py           |    0
+ .../original_server}/species_classifier.py         |    0
+ .../original_server}/species_jobs.py               |    0
+ .../original_server}/species_worker.py             |    0
+ .../original_server}/taxonomy_groups.py            |    0
+ .../original_server}/test.jpg                      |  Bin
+ .../original_server}/test_migration.py             |    0
+ .../original_server}/test_policy.py                |    0
+ .../tests/camera_registration_ui.test.cjs          |    0
+ .../original_server}/tests/test_admin_setup.py     |    0
+ .../original_server}/tests/test_camera_map.py      |    0
+ .../tests/test_camera_registration.py              |    0
+ .../original_server}/tests/test_event_review.py    |    0
+ .../tests/test_integration_check.py                |    0
+ .../original_server}/tests/test_legacy_detector.py |    0
+ .../tests/test_metadata_rebuild.py                 |    0
+ .../original_server}/tests/test_observations.py    |    0
+ .../tests/test_runtime_settings.py                 |    0
+ .../tests/test_send_test_images.py                 |    0
+ .../tests/test_species_backfill.py                 |    0
+ .../tests/test_species_classifier.py               |    0
+ .../original_server}/tests/test_species_jobs.py    |    0
+ .../tests/test_sync_production_data.py             |    0
+ .../original_server}/tests/test_taxonomy_groups.py |    0
+ .../original_server}/tests/test_test_policy.py     |    0
+ .../original_server}/tests/test_web_gui.py         |    0
+ .../original_server}/tools/SYNC_PRODUCTION.md      |    0
+ .../original_server}/tools/send_test_images.py     |    0
+ .../original_server}/tools/sync_production_data.py |    0
+ .../original_server}/tools/test_web_gui.html       |    0
+ .../original_server}/tools/test_web_gui.py         |    0
+ .../original_server}/ui/camera_map.html            |    0
+ .../original_server}/ui/camera_registration.html   |    0
+ .../original_server}/ui/camera_registration.js     |    0
+ .../original_server}/ui/common.css                 |    0
+ .../original_server}/ui/common.js                  |    0
+ .../original_server}/ui/dashboard.html             |    0
+ .../original_server}/ui/mobile.html                |    0
+ .../original_server}/ui/settings.html              |    0
+ .../original_server}/ui/vendor/leaflet/LICENSE     |    0
+ .../original_server}/ui/vendor/leaflet/leaflet.css |    0
+ .../original_server}/ui/vendor/leaflet/leaflet.js  |    0
+ .../original_server}/ui_layout.py                  |    0
+ {satos => system v1.0/satos}/gmail_image_saver.py  |    0
+ {satos => system v1.0/satos}/requirements.txt      |    0
+ .../satos}/setup_satos_services.sh                 |    0
+ system v2.0/KD_edge_cam/BUILD.md                   |   52 [32m+[m
+ system v2.0/KD_edge_cam/README.md                  |   90 [32m+[m
+ system v2.0/KD_edge_cam/build_camera.ps1           |   21 [32m+[m
+ .../KD_edge_cam}/esp/camera/camera.ino             |  695 [32m+[m[31m--[m
+ .../KD_edge_cam}/esp/camera/camera_pins.h          |    0
+ .../KD_edge_cam}/esp/camera/fix.py                 |    0
+ .../KD_edge_cam}/esp/camera/fix_dual.py            |    0
+ .../KD_edge_cam}/esp/camera/fix_dual_2.py          |    0
+ .../KD_edge_cam}/esp/camera/fix_dual_3.py          |    0
+ system v2.0/KD_edge_cam/esp/camera/ftp_transport.h |  180 [32m+[m
+ system v2.0/KD_edge_cam/esp/camera/sftp_protocol.h |  108 [32m+[m
+ .../KD_edge_cam/esp/camera/sftp_transport.h        |  154 [32m+[m
+ .../KD_edge_cam/esp/camera/transfer_config.h       |   48 [32m+[m
+ .../esp/camera/transfer_secrets.h.example          |   16 [32m+[m
+ .../esp/camera_s3_plus/camera/camera.ino           |  257 [32m+[m[31m-[m
+ .../esp/camera_s3_plus/camera/camera_pins.h        |    0
+ .../KD_edge_cam}/esp/camera_s3_plus/fix.py         |    0
+ .../KD_edge_cam}/esp/camera_s3_plus/fix_dual.py    |    0
+ .../KD_edge_cam}/esp/camera_s3_plus/fix_dual_2.py  |    0
+ .../KD_edge_cam}/esp/camera_s3_plus/fix_dual_3.py  |    0
+ system v2.0/KD_edge_cam/esp/pir_monitor/README.md  |  105 [32m+[m
+ .../KD_edge_cam/esp/pir_monitor/pir_monitor.ino    |  210 [32m+[m
+ system v2.0/KD_edge_cam/esp/pir_monitor/wiring.svg |   39 [32m+[m
+ .../KD_edge_cam}/esp/rssi_mapper/camera_pins.h     |    0
+ .../KD_edge_cam}/esp/rssi_mapper/rssi_mapper.ino   |    0
+ system v2.0/KD_edge_cam/pic/main.c                 |  189 [32m+[m
+ .../KD_edge_cam/pic/pir_ratio_test/README.md       |  109 [32m+[m
+ .../KD_edge_cam/pic/pir_ratio_test/build.ps1       |   16 [32m+[m
+ system v2.0/KD_edge_cam/pic/pir_ratio_test/main.c  |  153 [32m+[m
+ .../KD_edge_cam/pic/pir_ratio_test/results.csv     |    1 [32m+[m
+ system v2.0/KD_pi_server/.env.sftp-inbox.example   |    6 [32m+[m
+ system v2.0/KD_pi_server/.env.sftp.example         |   15 [32m+[m
+ system v2.0/KD_pi_server/.env.transfer.example     |   11 [32m+[m
+ {pi => system v2.0/KD_pi_server}/.gitignore        |    7 [32m+[m
+ system v2.0/KD_pi_server/CAMERA_SFTP.md            |  149 [32m+[m
+ {pi => system v2.0/KD_pi_server}/README.md         |    5 [32m+[m
+ system v2.0/KD_pi_server/detector.py               |   52 [32m+[m
+ system v2.0/KD_pi_server/main.py                   |  413 [32m++[m
+ {pi => system v2.0/KD_pi_server}/requirements.txt  |    2 [32m+[m
+ .../KD_pi_server}/setup_pi_services.sh             |    0
+ {pi => system v2.0/KD_pi_server}/test.jpg          |  Bin
+ system v2.0/KD_pi_server/test_camera_sftp.py       |   98 [32m+[m
+ .../original_server/.env.speciesnet.example        |   11 [32m+[m
+ system v2.0/original_server/.env.transfer.example  |    5 [32m+[m
+ system v2.0/original_server/README.md              |  320 [32m++[m
+ system v2.0/original_server/camera_map.py          |  118 [32m+[m
+ system v2.0/original_server/camera_registration.py |   37 [32m+[m
+ system v2.0/original_server/integration_check.py   |  105 [32m+[m
+ system v2.0/original_server/legacy_detector.py     |   55 [32m+[m
+ system v2.0/original_server/mac_mapping.json       |    4 [32m+[m
+ system v2.0/original_server/observations.py        |  336 [32m++[m
+ system v2.0/original_server/requirements.txt       |   10 [32m+[m
+ system v2.0/original_server/runtime_settings.py    |  106 [32m+[m
+ system v2.0/original_server/server.log             |    1 [32m+[m
+ system v2.0/original_server/server.py              | 4826 [32m++++++++++++++++++++[m
+ .../original_server/setup_cloud_services.sh        |   99 [32m+[m
+ .../original_server/setup_local_linux_service.sh   |   76 [32m+[m
+ system v2.0/original_server/setup_local_test.py    |   67 [32m+[m
+ system v2.0/original_server/setup_venv.bat         |   31 [32m+[m
+ system v2.0/original_server/setup_venv.sh          |   36 [32m+[m
+ system v2.0/original_server/species_backfill.py    |  323 [32m++[m
+ system v2.0/original_server/species_classifier.py  |  171 [32m+[m
+ system v2.0/original_server/species_jobs.py        |  163 [32m+[m
+ system v2.0/original_server/species_worker.py      |   38 [32m+[m
+ system v2.0/original_server/taxonomy_groups.py     |  120 [32m+[m
+ system v2.0/original_server/test.jpg               |  Bin [31m0[m -> [32m119497[m bytes
+ system v2.0/original_server/test_migration.py      |   58 [32m+[m
+ system v2.0/original_server/test_policy.py         |   16 [32m+[m
+ .../tests/camera_registration_ui.test.cjs          |   79 [32m+[m
+ .../original_server/tests/test_admin_setup.py      |   94 [32m+[m
+ .../original_server/tests/test_camera_map.py       |  123 [32m+[m
+ .../tests/test_camera_registration.py              |   43 [32m+[m
+ .../original_server/tests/test_event_review.py     |   79 [32m+[m
+ .../tests/test_integration_check.py                |   57 [32m+[m
+ .../original_server/tests/test_legacy_detector.py  |   51 [32m+[m
+ .../original_server/tests/test_metadata_rebuild.py |   32 [32m+[m
+ .../original_server/tests/test_observations.py     |  212 [32m+[m
+ .../original_server/tests/test_runtime_settings.py |   80 [32m+[m
+ .../original_server/tests/test_send_test_images.py |  104 [32m+[m
+ .../original_server/tests/test_species_backfill.py |  161 [32m+[m
+ .../tests/test_species_classifier.py               |  106 [32m+[m
+ .../original_server/tests/test_species_jobs.py     |  186 [32m+[m
+ .../tests/test_sync_production_data.py             |   54 [32m+[m
+ .../original_server/tests/test_taxonomy_groups.py  |  106 [32m+[m
+ .../original_server/tests/test_test_policy.py      |   26 [32m+[m
+ system v2.0/original_server/tests/test_web_gui.py  |   68 [32m+[m
+ .../original_server/tools/SYNC_PRODUCTION.md       |   58 [32m+[m
+ .../original_server/tools/send_test_images.py      |  127 [32m+[m
+ .../original_server/tools/sync_production_data.py  |   93 [32m+[m
+ .../original_server/tools/test_web_gui.html        |   51 [32m+[m
+ system v2.0/original_server/tools/test_web_gui.py  |  121 [32m+[m
+ system v2.0/original_server/ui/camera_map.html     |   58 [32m+[m
+ .../original_server/ui/camera_registration.html    |   30 [32m+[m
+ .../original_server/ui/camera_registration.js      |  134 [32m+[m
+ system v2.0/original_server/ui/common.css          |   23 [32m+[m
+ system v2.0/original_server/ui/common.js           |   42 [32m+[m
+ system v2.0/original_server/ui/dashboard.html      |   88 [32m+[m
+ system v2.0/original_server/ui/mobile.html         |   28 [32m+[m
+ system v2.0/original_server/ui/settings.html       |  167 [32m+[m
+ .../original_server/ui/vendor/leaflet/LICENSE      |   26 [32m+[m
+ .../original_server/ui/vendor/leaflet/leaflet.css  |  661 [32m+++[m
+ .../original_server/ui/vendor/leaflet/leaflet.js   |    6 [32m+[m
+ system v2.0/original_server/ui_layout.py           |   18 [32m+[m
+ system v2.0/satos/gmail_image_saver.py             |  789 [32m++++[m
+ system v2.0/satos/requirements.txt                 |    2 [32m+[m
+ system v2.0/satos/setup_satos_services.sh          |  108 [32m+[m
+ 239 files changed, 14477 insertions(+), 7491 deletions(-)
