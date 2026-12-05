@@ -1,5 +1,46 @@
 # Edge Server
 
+## system v2.0 のサービスセットアップ
+
+Pi上の配置は `wild_animals_system/system v2.0/KD_pi_server` です。
+`wild_animals_system` 直下に `pipeline_common.py` と `transfer_receiver.py` も配置してください。
+親フォルダから実行します（パスはスクリプト自身の場所から解決します）。
+
+```bash
+sudo bash "wild_animals_system/system v2.0/KD_pi_server/setup_pi_services.sh"
+```
+
+仮想環境と `wild-animal-edge-main.service`（8000番）を作成して再起動します。
+APIの `PYTHONPATH` にリポジトリ直下を設定します。旧prod_env/ex_envの探索は行いません。
+既存の `.env` は保持します。新規作成時はランダムなAPI_TOKEN、LOCAL_MODE=True、
+CLOUD_TRANSFER_MODE=http、EDGE_MODEL_PATH=../../models/best.onnxを設定します。
+モデルを `wild_animals_system/models/best.onnx` に配置するか、`.env` を変更してください。
+モデルの相対パスは `KD_pi_server` 基準です。
+
+SFTP受信サービスも登録する場合は、CAMERA_SFTP.mdに従ってSSHユーザー・鍵・保存先権限を
+準備したうえで、以下を実行してください。SSHの設定自体はスクリプトでは行いません。
+
+```bash
+cp -n "wild_animals_system/system v2.0/KD_pi_server/.env.sftp-inbox.example" \
+  "wild_animals_system/system v2.0/KD_pi_server/.env.transfer"
+nano "wild_animals_system/system v2.0/KD_pi_server/.env.transfer"
+```
+
+API_TOKENを `.env` と一致させ、セットアップスクリプトを再実行すると、
+`wild-animal-edge-sftp-inbox.service` も登録・再起動します。
+`.env.transfer` がなければSFTPサービスは変更しません。
+
+```bash
+curl --fail http://127.0.0.1:8000/healthz
+sudo systemctl status wild-animal-edge-main.service
+journalctl -u wild-animal-edge-main.service -n 50 --no-pager
+# SFTPサービスを登録した場合
+journalctl -u wild-animal-edge-sftp-inbox.service -n 50 --no-pager
+```
+
+サービス登録後、モデル読み込みと実際の受信成功を確認してください。
+以下の旧ガイドより、この節の配置・コマンドを優先してください。
+
 ## KD_edge_camとの連携
 
 カメラからのSFTP受信は [CAMERA_SFTP.md](CAMERA_SFTP.md) を参照してください。

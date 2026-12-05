@@ -1,106 +1,117 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
-# エッジサーバ(Pi)用: 本番/テスト サービス自動構築スクリプト
-# sudo ./setup_pi_services.sh で実行してください。
-
+# Run from the directory containing wild_animals_system:
+# sudo bash "wild_animals_system/system v2.0/KD_pi_server/setup_pi_services.sh"
 if [ "$EUID" -ne 0 ]; then
-  echo "Please run as root (use sudo)"
-  exit
+    echo "Please run with sudo." >&2
+    exit 1
 fi
 
-if [ -n "$SUDO_USER" ]; then
-    RUN_USER="$SUDO_USER"
-else
-    RUN_USER=$(whoami)
-fi
-USER_HOME=$(getent passwd "$RUN_USER" | cut -d: -f6)
+BASE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+REPO_DIR=$(cd -- "$BASE_DIR/../.." && pwd -P)
+VENV_DIR="$BASE_DIR/venv"
+RUN_USER=${RUN_USER:-${SUDO_USER:-root}}
+RUN_GROUP=$(id -gn "$RUN_USER")
+SERVICE_NAME=wild-animal-edge-main
+INBOX_NAME=wild-animal-edge-sftp-inbox
 
-echo "=== Setup Edge Pi Services (Main & Test) ==="
+for required in "$BASE_DIR/main.py" "$BASE_DIR/requirements.txt" "$REPO_DIR/pipeline_common.py" "$REPO_DIR/transfer_receiver.py"; do
+    if [ ! -f "$required" ]; then
+        echo "Missing required file: $required" >&2
+        exit 1
+    fi
+done
+
+# Quote systemd values, including paths containing spaces and literal %.
+unit_quote() {
+    local value=$1
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    value=${value//%/%%}
+    printf '"%s"' "$value"
+}
 
 apt-get update
-apt-get install -y python3-pip python3-venv python3-opencv python3-numpy libgl1 libglib2.0-0 git
+apt-get install -y python3-pip python3-venv python3-opencv python3-numpy libgl1 libglib2.0-0
+if [ ! -x "$VENV_DIR/bin/python" ]; then
+    sudo -u "$RUN_USER" python3 -m venv --system-site-packages "$VENV_DIR"
+fi
+sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --upgrade pip
+sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install -r "$BASE_DIR/requirements.txt"
 
-setup_service() {
-    ENV_NAME=$1
-    SERVICE_NAME=$2
-    UVICORN_PORT=$3
-    
-    BASE_DIR="$USER_HOME/$ENV_NAME/wild_animals_system/pi"
-    VENV_DIR="$BASE_DIR/venv"
-    SERVICE_PATH="/etc/systemd/system/$SERVICE_NAME.service"
-
-    echo "Configuring $SERVICE_NAME..."
-
-    if [ ! -d "$BASE_DIR" ]; then
-        echo "Warning: $BASE_DIR does not exist. Skipping $SERVICE_NAME."
-        return
-    fi
-
-    if [ ! -d "$VENV_DIR" ]; then
-        echo "Creating venv for $ENV_NAME..."
-        sudo -u "$RUN_USER" python3 -m venv --system-site-packages "$VENV_DIR"
-    fi
-    
-    echo "Installing requirements for $ENV_NAME..."
-    export TMPDIR="$BASE_DIR/pip_tmp"
-    sudo -u "$RUN_USER" mkdir -p "$TMPDIR"
-    sudo -u "$RUN_USER" "$VENV_DIR/bin/pip" install --no-cache-dir --upgrade pip
-    sudo -u "$RUN_USER" "$VENV_DIR/bin/pip" install --no-cache-dir -r "$BASE_DIR/requirements.txt"
-    sudo -u "$RUN_USER" rm -rf "$TMPDIR"
-
-    # .envがなければ作成する（宛先URLを含む）
-    if [ ! -f "$BASE_DIR/.env" ]; then
-        echo "Creating isolated .env for $ENV_NAME"
-        CLOUD_URL="https://YOUR_VPS_IP:443/upload"
-        if [ "$ENV_NAME" == "ex_env" ]; then
-            CLOUD_URL="http://YOUR_VPS_IP:8001/upload"
-        fi
-        
-        cat <<EOF > "$BASE_DIR/.env"
-CLOUD_SERVER_URL=$CLOUD_URL
-# ESP32 がこのPiの推論結果等を受けとるポート
-API_PORT=$UVICORN_PORT
-# その他の設定
-CAMERA_ID=CAM_PI_01
+# Preserve existing settings. The default model lives at repository-root/models.
+if [ ! -f "$BASE_DIR/.env" ]; then
+    TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+    (
+        umask 077
+        cat > "$BASE_DIR/.env" <<EOF
+API_TOKEN=$TOKEN
+LOCAL_MODE=True
+CLOUD_TRANSFER_MODE=http
+EDGE_MODEL_PATH=../../models/best.onnx
+MIN_FREE_MB=64
 EOF
-        chown "$RUN_USER":"$RUN_USER" "$BASE_DIR/.env"
-    fi
+    )
+    chown "$RUN_USER:$RUN_GROUP" "$BASE_DIR/.env"
+fi
 
-    cat <<EOF > "$SERVICE_PATH"
+cat > "/etc/systemd/system/$SERVICE_NAME.service" <<EOF
 [Unit]
-Description=Wild Animal Edge ($ENV_NAME)
-After=network.target
+Description=Wild Animal Edge API (system v2.0)
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 User=$RUN_USER
-Group=$RUN_USER
-WorkingDirectory=$BASE_DIR
-Environment="PATH=$VENV_DIR/bin:/usr/local/bin:/usr/bin:/bin"
-ExecStart=$VENV_DIR/bin/python -m uvicorn main:app --host 0.0.0.0 --port $UVICORN_PORT
-Restart=always
+Group=$RUN_GROUP
+WorkingDirectory=$(unit_quote "$BASE_DIR")
+Environment=$(unit_quote "PYTHONPATH=$REPO_DIR")
+ExecStart=$(unit_quote "$VENV_DIR/bin/python") -m uvicorn main:app --host 0.0.0.0 --port 8000
+Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
-    echo "Created: $SERVICE_PATH"
-}
+# OpenSSH accounts, keys and inbox permissions are configured separately.
+# Register the importer only when its explicit settings are present.
+INBOX_READY=false
+if [ -f "$BASE_DIR/.env.transfer" ]; then
+    cat > "/etc/systemd/system/$INBOX_NAME.service" <<EOF
+[Unit]
+Description=Wild Animal Camera SFTP Inbox (system v2.0)
+Wants=network-online.target
+After=network-online.target $SERVICE_NAME.service
 
-# 外部からアクセスする場合、本番は 8000番、テストは 8001番で動かす
-setup_service "prod_env" "wild-animal-edge-main" 8000
-setup_service "ex_env" "wild-animal-edge-test" 8001
+[Service]
+User=$RUN_USER
+Group=$RUN_GROUP
+WorkingDirectory=$(unit_quote "$REPO_DIR")
+ExecStart=$(unit_quote "$VENV_DIR/bin/python") $(unit_quote "$REPO_DIR/transfer_receiver.py") --transport sftp --role edge --env-file $(unit_quote "$BASE_DIR/.env.transfer")
+Restart=on-failure
+RestartSec=5
+UMask=0027
 
-echo "Reloading systemd daemon..."
+[Install]
+WantedBy=multi-user.target
+EOF
+    INBOX_READY=true
+fi
+
 systemctl daemon-reload
+systemctl enable "$SERVICE_NAME.service"
+systemctl restart "$SERVICE_NAME.service"
+if [ "$INBOX_READY" = true ]; then
+    systemctl enable "$INBOX_NAME.service"
+    systemctl restart "$INBOX_NAME.service"
+else
+    echo "SFTP importer skipped: configure $BASE_DIR/.env.transfer, then rerun."
+fi
 
-echo "Enabling and Starting services..."
-systemctl enable wild-animal-edge-main || true
-systemctl start wild-animal-edge-main || true
-
-systemctl enable wild-animal-edge-test || true
-systemctl start wild-animal-edge-test || true
-
-echo "=== Complete ==="
-echo "Please edit the .env file in pi directory to set the correct CLOUD_SERVER_URL if needed."
+echo "Services configured. API/model readiness must be checked separately:"
+echo "  curl --fail http://127.0.0.1:8000/healthz"
+echo "  journalctl -u $SERVICE_NAME.service -n 50 --no-pager"
+echo "API settings: $BASE_DIR/.env"
+echo "Model default: $REPO_DIR/models/best.onnx (provide your trained model)."
