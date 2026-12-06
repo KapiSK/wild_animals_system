@@ -8,6 +8,8 @@ import sys
 
 # Shared modules live at the repository root, above system v2.0/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Resolve original_server.* from this version, ahead of any legacy copy.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline_common import Store, worker
 from original_server.species_classifier import SpeciesClassifier
 from original_server.species_jobs import classify_job

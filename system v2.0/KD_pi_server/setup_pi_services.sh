@@ -23,7 +23,7 @@ for required in "$BASE_DIR/main.py" "$BASE_DIR/requirements.txt" "$BASE_DIR/cons
     fi
 done
 
-# Quote systemd values, including paths containing spaces and literal %.
+# Quote tokenized systemd values (ExecStart/Environment), not WorkingDirectory.
 unit_quote() {
     local value=$1
     value=${value//\\/\\\\}
@@ -79,7 +79,7 @@ After=network-online.target
 [Service]
 User=$RUN_USER
 Group=$RUN_GROUP
-WorkingDirectory=$(unit_quote "$BASE_DIR")
+WorkingDirectory=${BASE_DIR//%/%%}
 Environment=$(unit_quote "PYTHONPATH=$REPO_DIR")
 ExecStart=$(unit_quote "$VENV_DIR/bin/python") -m uvicorn main:app --host 0.0.0.0 --port 8000
 Restart=on-failure
@@ -102,7 +102,7 @@ After=network-online.target $SERVICE_NAME.service
 [Service]
 User=$RUN_USER
 Group=$RUN_GROUP
-WorkingDirectory=$(unit_quote "$REPO_DIR")
+WorkingDirectory=${REPO_DIR//%/%%}
 ExecStart=$(unit_quote "$VENV_DIR/bin/python") $(unit_quote "$REPO_DIR/transfer_receiver.py") --transport sftp --role edge --env-file $(unit_quote "$BASE_DIR/.env.transfer")
 Restart=on-failure
 RestartSec=5
@@ -114,6 +114,13 @@ EOF
     INBOX_READY=true
 fi
 
+# WorkingDirectory is a single raw path: spaces are literal; quotes are not stripped.
+# Validate with the target systemd parser before enabling/restarting services.
+UNIT_FILES=("/etc/systemd/system/$SERVICE_NAME.service")
+if [ "$INBOX_READY" = true ]; then
+    UNIT_FILES+=("/etc/systemd/system/$INBOX_NAME.service")
+fi
+systemd-analyze verify "${UNIT_FILES[@]}"
 systemctl daemon-reload
 systemctl enable "$SERVICE_NAME.service"
 systemctl restart "$SERVICE_NAME.service"
