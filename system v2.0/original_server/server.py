@@ -24,6 +24,7 @@ import shutil
 import csv
 import sys
 import hashlib
+import math
 import html
 from pathlib import Path
 # Shared modules live at the repository root, above system v2.0/.
@@ -37,8 +38,9 @@ try:
 except ImportError:
     from species_jobs import enqueue_classification, supervise_worker, enabled as species_enabled
 
-# Load environment variables
-load_dotenv()
+# Keep deployed state at its existing location when only the code is relocated.
+STATE_DIR = Path(os.environ.get('WILD_ANIMAL_STATE_DIR', Path(__file__).resolve().parent)).resolve()
+load_dotenv(STATE_DIR / '.env')
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -47,7 +49,7 @@ def resolve_config_path(path_value: str) -> str:
     expanded = os.path.expanduser(path_value)
     if os.path.isabs(expanded):
         return expanded
-    return os.path.abspath(os.path.join(APP_DIR, expanded))
+    return os.path.abspath(os.path.join(STATE_DIR, expanded))
 
 
 # Configuration
@@ -218,11 +220,22 @@ def load_telemetry() -> dict:
 
 
 def save_telemetry(data: dict) -> None:
+    # A heartbeat receipt must only follow a durable, atomic telemetry write.
+    destination = Path(TELEMETRY_FILE)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
     try:
-        with open(TELEMETRY_FILE, "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8',
+                                         dir=destination.parent, delete=False) as f:
+            temporary = Path(f.name)
             json.dump(data, f, indent=4, ensure_ascii=False)
-    except Exception as e:
-        logger.error(f"Failed to save telemetry config: {e}")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, destination)
+        sync_directory(destination.parent)
+    finally:
+        if temporary:
+            temporary.unlink(missing_ok=True)
 
 import threading
 _seq_lock_sync = threading.Lock()
@@ -970,6 +983,7 @@ logger = logging.getLogger(__name__)
 class HeartbeatPayload(BaseModel):
     node_id: str
     status: str = "alive"
+    observed_at: Optional[float] = None
 
 app = FastAPI()
 
@@ -1028,7 +1042,7 @@ def send_email(subject: str, body: str, attachment_path: str = None, recipients:
     Send an email notification with an optional image attachment.
     If recipients is None, falls back to RECIPIENT_EMAIL env var.
     """
-    if (Path(APP_DIR) / '.disable_notifications').exists():
+    if (STATE_DIR / '.disable_notifications').exists():
         logger.info("Email sending is disabled for this test server.")
         return False
     if recipients == ["__NONE__"]:
@@ -1612,6 +1626,7 @@ async def admin_test_image(request: Request, file: UploadFile = File(...),
 
 @app.post("/upload_video")
 async def upload_video(
+    request: Request,
     file: UploadFile = File(...),
     x_event_id: str = Header(None),
     x_camera_id: str = Header(None),
@@ -1621,6 +1636,10 @@ async def upload_video(
     if not x_camera_id or not x_sequence:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing camera metadata")
 
+    if (not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', x_camera_id)
+            or not re.fullmatch(r'[0-9]{1,80}', x_sequence)
+            or (x_event_id and x_event_id != x_camera_id + '_' + x_sequence)):
+        raise HTTPException(422, 'Invalid video camera/event metadata')
     pure_cam_id = get_camera_id(x_camera_id.strip())
     if "X" in pure_cam_id:
         pure_cam_id = pure_cam_id.split("X", 1)[0]
@@ -1628,18 +1647,29 @@ async def upload_video(
     safe_seq = re.sub(r"[^0-9A-Za-z_-]", "", x_sequence.strip()) or "001"
     server_seq = get_or_increment_server_sequence(pure_cam_id, safe_seq)
     
-    suffix = os.path.splitext(file.filename or "")[1] or ".mov"
+    suffix = os.path.splitext(file.filename or "")[1].lower() or ".mov"
+    if suffix not in ('.mov', '.mp4') or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', pure_cam_id):
+        raise HTTPException(422, 'Invalid video extension or camera')
     filename = build_video_filename(pure_cam_id, server_seq, suffix)
 
     cam_dir = os.path.join(VIDEO_DIR, pure_cam_id)
     os.makedirs(cam_dir, exist_ok=True)
     file_path = os.path.join(cam_dir, filename)
 
+    temporary = None
+    receipt_key = 'video:' + x_camera_id + ':' + x_sequence
+    async def chunks():
+        while chunk := await file.read(64 * 1024):
+            yield chunk
     try:
-        with open(file_path, "wb") as buffer:
-            while content := await file.read(1024 * 1024):
-                buffer.write(content)
-
+        from original_server.video_receipts import accept_video
+        from transfer_protocol import LIMITS
+        temporary, digest, size = await receive_file(chunks(), Path(VIDEO_DIR) / '.incoming',
+            request.headers.get('X-Content-SHA256'), request.headers.get('X-File-Size'),
+            max_bytes=LIMITS['video'], min_free=MIN_FREE_BYTES)
+        file_path, duplicate = await asyncio.to_thread(accept_video, delivery_store,
+            receipt_key, digest, temporary, file_path)
+        filename = Path(file_path).name
         event_id = x_event_id.strip() if x_event_id else extract_event_id_from_video_filename(filename)
         existing_metadata = load_event_metadata(pure_cam_id, event_id) or {
             "event_id": event_id,
@@ -1661,25 +1691,69 @@ async def upload_video(
             "status": "ok",
             "event_id": event_id,
             "filename": filename,
-            "camera_id": pure_cam_id
+            "camera_id": pure_cam_id,
+            "receipt_id": receipt_key, "sha256": digest, "size": size, "duplicate": duplicate
         }
-    except Exception as e:
-        logger.error(f"Failed to save video upload: {e}")
-        return {"status": "error", "message": str(e)}
+    except ReceiptConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except InvalidUpload as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(507 if isinstance(exc, StorageFull) or exc.errno == 28 else 500,
+                            'Video could not be saved') from exc
+    finally:
+        if temporary:
+            Path(temporary).unlink(missing_ok=True)
+@app.get('/healthz')
+async def health_check():
+    free = await asyncio.to_thread(lambda: min(shutil.disk_usage(directory).free
+        for directory in (UPLOAD_DIR, PROCESSED_DIR, VIDEO_DIR, EVENT_METADATA_DIR,
+                          str(Path(delivery_store.path).parent))))
+    if free < MIN_FREE_BYTES:
+        raise HTTPException(507, 'Insufficient storage')
+    return {'status': 'ok', 'utc_epoch': int(time.time()), 'free_bytes': free,
+            'queue': await asyncio.to_thread(delivery_store.stats)}
+
+
 @app.post("/api/v1/heartbeat")
-async def receive_heartbeat(payload: HeartbeatPayload, api_key: str = Depends(verify_api_token)):
+async def receive_heartbeat(payload: HeartbeatPayload, request: Request,
+                            api_key: str = Depends(verify_api_token)):
+    body = await request.body()
+    digest = hashlib.sha256(body).hexdigest()
+    if (len(body) > 16384 or not payload.node_id or len(payload.node_id) > 128
+            or len(payload.status) > 128):
+        raise HTTPException(422, 'Invalid heartbeat')
+    if request.headers.get('X-Content-SHA256', digest) != digest:
+        raise HTTPException(422, 'Heartbeat SHA256 mismatch')
+    if request.headers.get('X-File-Size', str(len(body))) != str(len(body)):
+        raise HTTPException(422, 'Heartbeat size mismatch')
+    observed = payload.observed_at if payload.observed_at is not None else time.time()
+    if not math.isfinite(observed) or not 0 < observed <= time.time() + 300:
+        raise HTTPException(422, 'Invalid heartbeat observation time')
     telemetry = load_telemetry()
-    telemetry[payload.node_id] = {
-        "last_seen": datetime.now().isoformat(),
-        "status": payload.status
-    }
-    save_telemetry(telemetry)
-    return {"status": "ok", "message": "Heartbeat recorded"}
+    previous = telemetry.get(payload.node_id, {})
+    if not isinstance(previous, dict):
+        previous = {}
+    previous_time = previous.get('observed_at', 0)
+    if type(previous_time) not in (int, float) or not math.isfinite(previous_time):
+        previous_time = 0
+    # A delayed SFTP retry must not replace a more recent observation.
+    if observed > previous_time:
+        telemetry[payload.node_id] = {**previous, 'last_seen': datetime.fromtimestamp(observed).isoformat(),
+                                      'status': payload.status, 'observed_at': observed}
+        save_telemetry(telemetry)
+    return {'status': 'ok', 'message': 'Heartbeat recorded', 'sha256': digest,
+            'receipt_id': 'heartbeat:' + digest}
 
 @app.post("/api/telemetry")
-async def update_telemetry(payload: dict, api_key: str = Depends(verify_api_token)):
+async def update_telemetry(payload: dict, request: Request, api_key: str = Depends(verify_api_token)):
+    body = await request.body()
+    digest = hashlib.sha256(body).hexdigest()
+    if (len(body) > 16384 or request.headers.get('X-Content-SHA256', digest) != digest
+            or request.headers.get('X-File-Size', str(len(body))) != str(len(body))):
+        raise HTTPException(422, 'Telemetry size/hash mismatch')
     cam_id = payload.get("camera_id")
-    if not cam_id:
+    if not isinstance(cam_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', cam_id):
         raise HTTPException(status_code=400, detail="Missing camera_id")
     
     current_data = load_telemetry()
@@ -1688,10 +1762,17 @@ async def update_telemetry(payload: dict, api_key: str = Depends(verify_api_toke
         pure_cam_id = pure_cam_id.split("X", 1)[0]
     if pure_cam_id not in current_data:
         current_data[pure_cam_id] = {}
+    observed = payload.get('observed_at', time.time())
+    if type(observed) not in (int, float) or not math.isfinite(observed) or not 0 < observed <= time.time() + 300:
+        raise HTTPException(422, 'Invalid telemetry observation time')
+    previous = current_data[pure_cam_id].get('telemetry_observed_at', 0)
+    if type(previous) in (int, float) and observed <= previous:
+        return {'status': 'ok', 'sha256': digest, 'receipt_id': 'telemetry:' + digest}
         
     for k, v in payload.items():
-        if k not in ("camera_id", "acquired_at"):
+        if k not in ("camera_id", "acquired_at", "observed_at", "telemetry_observed_at"):
             current_data[pure_cam_id][k] = v
+    current_data[pure_cam_id]['telemetry_observed_at'] = observed
             
     # Use acquired_at if provided by integration server, otherwise current server time
     acquired_at = payload.get("acquired_at")
@@ -1701,7 +1782,7 @@ async def update_telemetry(payload: dict, api_key: str = Depends(verify_api_toke
         current_data[pure_cam_id]["updated_at"] = datetime.now().isoformat()
     
     save_telemetry(current_data)
-    return {"status": "ok"}
+    return {"status": "ok", "sha256": digest, "receipt_id": "telemetry:" + digest}
 
 @app.get("/api/telemetry")
 async def get_telemetry(principal: dict = Depends(verify_credentials)):
@@ -4804,7 +4885,7 @@ try:
     from .runtime_settings import install_settings_routes
 except ImportError:
     from runtime_settings import install_settings_routes
-install_settings_routes(app, Path(APP_DIR) / '.env', verify_admin)
+install_settings_routes(app, STATE_DIR / '.env', verify_admin)
 
 try:
     from .camera_map import install_map_routes

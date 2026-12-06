@@ -1,2 +1,4 @@
 ultralytics
 requests
+paramiko>=3.5,<5
+python-dotenv

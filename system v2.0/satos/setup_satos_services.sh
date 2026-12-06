@@ -1,108 +1,87 @@
-#!/bin/bash
-set -e
-
-# 統合サーバ(Satos)用: 本番/テスト サービス自動構築スクリプト
-# sudo ./setup_satos_services.sh で実行してください。
-
-if [ "$EUID" -ne 0 ]; then
-  echo "Please run as root (use sudo)"
-  exit
+#!/usr/bin/env bash
+set -euo pipefail
+# Register this checkout only; preserve the existing service's state directory.
+[[ $EUID -eq 0 ]] || { echo 'Run with sudo' >&2; exit 1; }
+BASE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+REPO_DIR=$(cd -- "$BASE_DIR/../.." && pwd -P)
+SERVICE_NAME=${SERVICE_NAME:-satos-integration-main}
+[[ "$SERVICE_NAME" =~ ^[a-zA-Z0-9_-]+$ ]] || exit 1
+TARGET="/etc/systemd/system/$SERVICE_NAME.service"
+[[ ! -d "$TARGET.d" ]] || { echo 'Review existing service drop-ins before setup' >&2; exit 1; }
+OLD_STATE=$(systemctl show "$SERVICE_NAME.service" -p WorkingDirectory --value)
+OLD_USER=$(systemctl show "$SERVICE_NAME.service" -p User --value)
+STATE_DIR=${STATE_DIR:-${OLD_STATE:-$BASE_DIR}}
+RUN_USER=${RUN_USER:-${OLD_USER:-${SUDO_USER:-root}}}
+RUN_GROUP=$(id -gn "$RUN_USER")
+VENV_DIR=${VENV_DIR:-$BASE_DIR/venv-sftp}
+[[ "$STATE_DIR" == /* && -d "$STATE_DIR" && "$VENV_DIR" == /* ]] || exit 1
+for name in pipeline_common.py transfer_protocol.py file_transfer.py; do
+    [[ -f "$REPO_DIR/$name" ]] || { echo "Missing $REPO_DIR/$name" >&2; exit 1; }
+done
+[[ -f "$STATE_DIR/.env" ]] || {
+    echo "Prepare $STATE_DIR/.env with existing Gmail settings and .env.sftp.example first." >&2; exit 1;
+}
+if [[ ! -e "$VENV_DIR" ]]; then
+    runuser -u "$RUN_USER" -- python3 -m venv "$VENV_DIR"
 fi
-
-if [ -n "$SUDO_USER" ]; then
-    RUN_USER="$SUDO_USER"
-else
-    RUN_USER=$(whoami)
-fi
-USER_HOME=$(getent passwd "$RUN_USER" | cut -d: -f6)
-
-echo "=== Setup Satos Integration Services (Main & Test) ==="
-
-# 共通パッケージのインストール
-apt-get update
-apt-get install -y python3-venv python3-pip libgl1-mesa-glx ffmpeg
-
-setup_service() {
-    ENV_NAME=$1
-    SERVICE_NAME=$2
-    CLOUD_URL=$3
-    
-    BASE_DIR="$USER_HOME/$ENV_NAME/wild_animals_system/satos"
-    VENV_DIR="$BASE_DIR/venv"
-    SERVICE_PATH="/etc/systemd/system/$SERVICE_NAME.service"
-
-    echo "Configuring $SERVICE_NAME..."
-
-    if [ ! -d "$BASE_DIR" ]; then
-        echo "Warning: $BASE_DIR does not exist. Skipping $SERVICE_NAME."
-        return
-    fi
-
-    if [ ! -d "$VENV_DIR" ]; then
-        echo "Creating venv for $ENV_NAME..."
-        sudo -u "$RUN_USER" python3 -m venv "$VENV_DIR"
-    fi
-    
-    echo "Installing requirements for $ENV_NAME..."
-    sudo -u "$RUN_USER" "$VENV_DIR/bin/pip" install --upgrade pip
-    sudo -u "$RUN_USER" "$VENV_DIR/bin/pip" install -r "$BASE_DIR/requirements.txt"
-
-    if [ ! -f "$BASE_DIR/.env" ]; then
-        echo "Creating isolated .env for $ENV_NAME"
-        cat <<EOF > "$BASE_DIR/.env"
-GMAIL_ADDRESS=
-GMAIL_APP_PASSWORD=
-CLOUD_SERVER_URL=$CLOUD_URL
-CLOUD_SERVER_API_KEY=wild-animals-token-2026
-ENABLE_LOCAL_YOLO=true
-IMAP_HOST=imap.gmail.com
-IMAP_PORT=993
-IMAP_FOLDER=INBOX
-IMAP_READONLY=false
-MARK_AS_SEEN_ON_SAVE=true
-POLL_INTERVAL_SECONDS=15
-SEARCH_CRITERIA=UNSEEN
-SAVE_DIR=./saved_videos
-FRAME_SAVE_DIR=./saved_frames
-STATE_FILE=./state.json
-EOF
-        chown "$RUN_USER":"$RUN_USER" "$BASE_DIR/.env"
-    fi
-
-    cat <<EOF > "$SERVICE_PATH"
+runuser -u "$RUN_USER" -- "$VENV_DIR/bin/python" -m pip install -r "$BASE_DIR/requirements.txt"
+# Validate configuration as the service user, without printing credentials.
+runuser -u "$RUN_USER" -- "$VENV_DIR/bin/python" - "$BASE_DIR" "$STATE_DIR" <<'PY'
+import os, sys
+from pathlib import Path
+from dotenv import load_dotenv
+sys.path.insert(0, sys.argv[1])
+os.chdir(sys.argv[2])
+load_dotenv(Path(sys.argv[2]) / '.env')
+from gmail_image_saver import Config, resolve_ffmpeg_path
+from file_transfer import config_from_env, validate_config
+config = Config.from_env()
+resolve_ffmpeg_path(config.ffmpeg_path)
+if config.cloud_transfer_mode == 'sftp':
+    import paramiko
+    validate_config(config_from_env())
+PY
+unit_quote() {
+    local value=$1
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    value=${value//%/%%}
+    printf '"%s"' "$value"
+}
+exec_quote() {
+    local value=$1
+    value=${value//\$/\$\$}
+    unit_quote "$value"
+}
+STAGING=$(mktemp -d)
+trap 'rm -f -- "$STAGING/$SERVICE_NAME.service"; rmdir -- "$STAGING"' EXIT
+cat > "$STAGING/$SERVICE_NAME.service" <<EOF
 [Unit]
-Description=Satos Integration Server ($ENV_NAME)
-After=network.target
+Description=Satos Integration Server (system v2.0)
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=$RUN_USER
-WorkingDirectory=$BASE_DIR
-ExecStart=$VENV_DIR/bin/python $BASE_DIR/gmail_image_saver.py
+Group=$RUN_GROUP
+WorkingDirectory=${STATE_DIR//%/%%}
+ExecStart=$(exec_quote "$VENV_DIR/bin/python") $(exec_quote "$BASE_DIR/gmail_image_saver.py")
+Environment=$(unit_quote "WILD_ANIMAL_STATE_DIR=$STATE_DIR")
 Restart=always
 RestartSec=10
-EnvironmentFile=$BASE_DIR/.env
-Environment=HOME=$USER_HOME
+UMask=0027
 
 [Install]
 WantedBy=multi-user.target
 EOF
-
-    echo "Created: $SERVICE_PATH"
-}
-
-setup_service "prod_env" "satos-integration-main" "https://YOUR_VPS_IP:443/upload"
-setup_service "ex_env" "satos-integration-test" "http://YOUR_VPS_IP:8001/upload"
-
-echo "Reloading systemd daemon..."
+systemd-analyze verify "$STAGING/$SERVICE_NAME.service"
+if [[ -e "$TARGET" || -L "$TARGET" ]]; then
+    cp -L --preserve=mode,timestamps -- "$TARGET" "$TARGET.before-sftp-$(date -u +%Y%m%dT%H%M%SZ)"
+fi
+install -m 0644 "$STAGING/$SERVICE_NAME.service" "$TARGET"
 systemctl daemon-reload
-
-echo "Enabling and Starting services..."
-systemctl enable satos-integration-main || true
-systemctl start satos-integration-main || true
-
-systemctl enable satos-integration-test || true
-systemctl start satos-integration-test || true
-
-echo "=== Complete ==="
-echo "Please edit the .env files in ~/prod_env/../satos and ~/ex_env/../satos to put real passwords and IP config!"
+systemctl enable "$SERVICE_NAME.service"
+systemctl restart "$SERVICE_NAME.service"
+echo "Check: journalctl -u $SERVICE_NAME.service -n 100 --no-pager"
+echo "State directory retained: $STATE_DIR"

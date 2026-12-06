@@ -20,6 +20,9 @@ from email.message import Message
 from pathlib import Path
 from typing import Optional, Sequence, Set, Tuple
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from pipeline_common import Store, sync_directory
+
 MOV_MIME_TYPES = {"video/quicktime"}
 MOV_EXTENSIONS = {".mov"}
 DEFAULT_FILE_NAME_TEMPLATE = "{date}_{uid}_{part}_{filename}"
@@ -54,6 +57,12 @@ class Config:
     cloud_server_url: str = ""
     cloud_api_key: str = "wild-animals-token-2026"
     enable_local_yolo: bool = True
+    cloud_transfer_mode: str = 'http'
+    outbox_db: Path = Path('./sftp_outbox.sqlite3')
+
+    @property
+    def cloud_enabled(self):
+        return self.cloud_transfer_mode == 'sftp' or bool(self.cloud_server_url)
 
     @staticmethod
     def _get_bool(name: str, default: bool) -> bool:
@@ -142,7 +151,16 @@ class Config:
             cloud_server_url=os.getenv("CLOUD_SERVER_URL", "").strip(),
             cloud_api_key=os.getenv("CLOUD_SERVER_API_KEY", "wild-animals-token-2026").strip(),
             enable_local_yolo=cls._get_bool("ENABLE_LOCAL_YOLO", True),
+            cloud_transfer_mode=os.getenv('CLOUD_TRANSFER_MODE', 'http').strip().lower(),
+            outbox_db=Path(os.getenv('SFTP_OUTBOX_DB', './sftp_outbox.sqlite3')).expanduser(),
         )
+
+        if config.cloud_transfer_mode not in ('http', 'sftp'):
+            raise ValueError('CLOUD_TRANSFER_MODE must be http or sftp')
+        if config.cloud_transfer_mode == 'sftp':
+            if config.frame_image_format not in ('jpg', 'jpeg') or len(config.frame_capture_offsets_seconds) > 3:
+                raise ValueError('SFTP requires JPEG frames and at most three capture offsets')
+            config.frame_image_format = 'jpg'
 
         if config.imap_readonly and config.mark_as_seen_on_success:
             logging.warning(
@@ -216,13 +234,19 @@ class GmailMovProcessor:
         self.client: Optional[imaplib.IMAP4_SSL] = None
         self._running = True
         self.ffmpeg_path = resolve_ffmpeg_path(config.ffmpeg_path)
+        self.outbox = None
+        if config.cloud_transfer_mode == 'sftp':
+            from file_transfer import config_from_env, validate_config
+            import paramiko
+            validate_config(config_from_env())
+            self.outbox = Store(config.outbox_db)
         
         self.video_queue = queue.Queue()
         self.worker_thread = threading.Thread(target=self._worker_loop, name="VideoWorker", daemon=True)
         
         self.model = None
         self.target_classes = [0, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
-        if self.config.cloud_server_url and self.config.enable_local_yolo:
+        if self.config.cloud_enabled and self.config.enable_local_yolo:
             try:
                 from ultralytics import YOLO
                 logging.info("Loading YOLOv8n model...")
@@ -230,6 +254,8 @@ class GmailMovProcessor:
                 logging.info("Model loaded successfully.")
             except ImportError as e:
                 logging.error("ultralytics module not found. Check requirements.txt: %s", e)
+                if self.outbox is not None:
+                    raise
 
     def stop(self, *_args) -> None:
         logging.info("Shutdown requested.")
@@ -347,16 +373,21 @@ class GmailMovProcessor:
                 self.state.processed_uids.add(uid)
                 self.state.failed_uids.discard(uid)
             except Exception:
-                logging.exception("Failed to process UID=%s. Skipping to avoid infinite retry.", uid)
-                self.state.processed_uids.add(uid)
-                self.state.failed_uids.add(uid)
+                if self.outbox is not None:
+                    logging.exception('Failed to durably queue UID=%s; retrying next poll.', uid)
+                    self.state.processed_uids.discard(uid)
+                    self.state.failed_uids.discard(uid)
+                else:
+                    logging.exception("Failed to process UID=%s. Skipping to avoid infinite retry.", uid)
+                    self.state.processed_uids.add(uid)
+                    self.state.failed_uids.add(uid)
             finally:
                 # Always save state so we don't retry endlessly on next start
                 self.state.save()
 
     def _process_message(self, uid: str) -> None:
         assert self.client is not None
-        status, fetch_data = self.client.uid("FETCH", uid, "(RFC822)")
+        status, fetch_data = self.client.uid("FETCH", uid, "(BODY.PEEK[])" if self.outbox is not None else "(RFC822)")
         if status != "OK":
             raise RuntimeError(f"FETCH failed for UID {uid}: {fetch_data!r}")
 
@@ -411,7 +442,13 @@ class GmailMovProcessor:
         for part_index, part in enumerate(msg.walk(), start=1):
             saved_path = self._maybe_save_mov_part(uid, msg, part, part_index)
             if saved_path:
-                self.video_queue.put((uid, saved_path, telemetry))
+                if self.outbox is not None:
+                    from satos_transfer import enqueue_video
+                    identity = '|'.join((self.config.gmail_address, self.config.imap_folder,
+                                         self.state.uidvalidity or '', uid, str(part_index)))
+                    enqueue_video(self.outbox, identity, uid, saved_path, telemetry)
+                else:
+                    self.video_queue.put((uid, saved_path, telemetry))
                 saved_videos += 1
 
         if saved_videos == 0:
@@ -459,12 +496,35 @@ class GmailMovProcessor:
         destination = deduplicate_path(target_dir / formatted_name)
         with destination.open("wb") as f:
             f.write(payload)
+            if self.outbox is not None:
+                f.flush()
+                os.fsync(f.fileno())
+        if self.outbox is not None:
+            sync_directory(destination.parent)
         logging.info("Saved MOV attachment: %s", destination)
 
         return destination
 
     def _worker_loop(self) -> None:
         logging.info("Worker thread started.")
+        if self.outbox is not None:
+            from satos_transfer import process_one
+            def process(payload):
+                video = Path(payload['path'])
+                if payload.get('prepared'):
+                    if payload['forward']:
+                        self._upload_to_cloud_server(payload['uid'], sanitize_filename(video.stem), video,
+                            [(Path(path), index) for path, index in payload['frames']], payload['telemetry'], payload)
+                else:
+                    self._extract_frames(payload['uid'], video, payload['telemetry'], payload)
+            while self._running:
+                try:
+                    if not process_one(self.outbox, process):
+                        time.sleep(1)
+                except Exception:
+                    logging.exception('Satos outbox temporarily unavailable; jobs retained')
+                    time.sleep(5)
+            return
         while self._running or not self.video_queue.empty():
             try:
                 # Block with timeout to periodically check exit signal
@@ -498,7 +558,7 @@ class GmailMovProcessor:
         
         logging.info("Worker thread stopped.")
 
-    def _extract_frames(self, uid: str, video_path: Path, telemetry: dict = None) -> None:
+    def _extract_frames(self, uid: str, video_path: Path, telemetry: dict = None, delivery: dict = None) -> None:
         video_stem = sanitize_filename(video_path.stem)
         #frame_dir = self.config.frame_save_dir / video_stem
         frame_dir = self.config.frame_save_dir
@@ -508,7 +568,11 @@ class GmailMovProcessor:
 
         for index, offset in enumerate(self.config.frame_capture_offsets_seconds, start=1):
             frame_name = f"{video_stem}_frame_{index:02d}_{offset:02d}s.{self.config.frame_image_format}"
-            frame_path = deduplicate_path(frame_dir / frame_name)
+            frame_path = frame_dir / frame_name if delivery else deduplicate_path(frame_dir / frame_name)
+            if delivery and frame_path.exists() and frame_path.stat().st_size:
+                extracted_frames.append((frame_path, index))
+                continue
+            output_path = frame_path.with_name(frame_path.stem + '.part' + frame_path.suffix) if delivery else frame_path
             cmd = [
                 self.ffmpeg_path,
                 "-nostdin",
@@ -522,7 +586,7 @@ class GmailMovProcessor:
                 str(video_path),
                 "-frames:v",
                 "1",
-                str(frame_path),
+                str(output_path),
             ]
             try:
                 subprocess.run(cmd, check=True, capture_output=True, text=True)
@@ -531,12 +595,17 @@ class GmailMovProcessor:
                 raise RuntimeError(
                     f"ffmpeg frame extraction failed for {video_path} at {offset}s: {stderr}"
                 ) from exc
-            if not frame_path.exists() or frame_path.stat().st_size == 0:
+            if not output_path.exists() or output_path.stat().st_size == 0:
                 raise RuntimeError(f"ffmpeg did not produce frame file: {frame_path}")
+            if delivery:
+                with output_path.open('r+b') as handle:
+                    os.fsync(handle.fileno())
+                os.replace(output_path, frame_path)
+                sync_directory(frame_dir)
             logging.info("Saved frame: %s", frame_path)
             extracted_frames.append((frame_path, index))
 
-        if self.config.cloud_server_url:
+        if self.config.cloud_enabled:
             should_forward = False
             
             if self.config.enable_local_yolo and self.model:
@@ -552,6 +621,8 @@ class GmailMovProcessor:
                                 break
                     except Exception as e:
                         logging.error("YOLO inference failed on %s: %s", frame_path, e)
+                        if delivery:
+                            raise
                     
                     if should_forward:
                         break
@@ -559,13 +630,22 @@ class GmailMovProcessor:
                 # Bypass inference and forward directly
                 should_forward = True
 
+            if delivery:
+                from satos_transfer import prepare_bundle
+                prepare_bundle(self.outbox, delivery, extracted_frames, should_forward)
             if should_forward:
                 logging.info("Criteria met for cycle %s. Forwarding...", video_stem)
-                self._upload_to_cloud_server(uid, video_stem, video_path, extracted_frames, telemetry)
+                self._upload_to_cloud_server(uid, video_stem, video_path, extracted_frames, telemetry, delivery)
             else:
                 logging.info("No targets detected in cycle %s. Skipping upload.", video_stem)
 
-    def _upload_to_cloud_server(self, uid: str, video_stem: str, video_path: Path, frames: Sequence[Tuple[Path, int]], telemetry: dict = None) -> None:
+    def _upload_to_cloud_server(self, uid: str, video_stem: str, video_path: Path, frames: Sequence[Tuple[Path, int]], telemetry: dict = None, delivery: dict = None) -> None:
+        if self.config.cloud_transfer_mode == 'sftp':
+            if not delivery:
+                raise ValueError('SFTP upload requires a durable delivery job')
+            from satos_transfer import upload_bundle
+            upload_bundle(uid, video_stem, video_path, frames, telemetry, delivery)
+            return
         import requests
         import urllib3
         from datetime import datetime
@@ -769,6 +849,8 @@ def configure_logging(level: str) -> None:
 
 def main() -> int:
     try:
+        from dotenv import load_dotenv
+        load_dotenv(Path(os.getenv('WILD_ANIMAL_STATE_DIR', Path(__file__).resolve().parent)) / '.env')
         config = Config.from_env()
     except Exception as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)

@@ -1,9 +1,13 @@
 # Edge Server
 
+既存本番環境を旧ディレクトリから引き継ぐ場合は、[本番移行手順](PRODUCTION_MIGRATION.md) と `migrate_production.sh` を使用してください。
+
+カメラ→Pi→クラウドをSFTPで接続する設定は [SFTP運用手順](../../deploy/SFTP_DEPLOYMENT.md) を参照してください。エッジの画像と稼働通知をクラウドへ送り、保存完了通知を確認します。satosの導入手順も同資料から参照できます。
+
 ## system v2.0 のサービスセットアップ
 
 Pi上の配置は `wild_animals_system/system v2.0/KD_pi_server` です。
-`wild_animals_system` 直下に `pipeline_common.py` と `transfer_receiver.py` も配置してください。
+`wild_animals_system` 直下に `pipeline_common.py`、`transfer_receiver.py`、`transfer_protocol.py`、`file_transfer.py` も配置してください。
 親フォルダから実行します（パスはスクリプト自身の場所から解決します）。
 
 ```bash

@@ -28,7 +28,7 @@ class CameraSftpTest(unittest.TestCase):
         # No model download/load: these tests exercise durable receipt endpoints.
         detector = types.ModuleType('detector')
         detector.Detector = object
-        with patch.dict(sys.modules, {'detector': detector}), patch.dict(os.environ, {
+        with patch('logging.basicConfig'), patch.dict(sys.modules, {'detector': detector}), patch.dict(os.environ, {
             'UPLOAD_DIR': str(root / 'uploads'), 'PIPELINE_DB': str(root / 'db.sqlite'),
             'API_TOKEN': 'test-token', 'MIN_FREE_MB': '0', 'CLOUD_TRANSFER_MODE': 'http',
         }):
@@ -92,6 +92,36 @@ class CameraSftpTest(unittest.TestCase):
     def test_status(self):
         self.inbox.scan(self.client)
         self.assertEqual(json.loads((self.inbox.root / 'status.json').read_text())['status'], 'ok')
+
+    def test_edge_forward_only_marks_sent_after_sftp_receipt(self):
+        ready, _ = self.stage()
+        self.inbox.process(ready, self.client)
+        key = 'AABBCCDDEEFF-00000001:1'
+        self.edge.store.result(key, {'decision': 'positive', 'inference_ms': 1.0})
+        self.edge.CLOUD_TRANSFER_MODE = 'sftp'
+        self.edge.LOCAL_MODE = False
+        self.edge.MAIN_SERVER_URL = 'http://must-not-be-used/upload'
+        with patch('file_transfer.send_sftp', side_effect=TimeoutError('no receipt')):
+            with self.assertRaises(TimeoutError):
+                asyncio.run(self.edge.forward_image({'key': key, 'reason': 'positive'}))
+        self.assertNotIn('forwarded', self.edge.store.image(key)['result'])
+        with patch('file_transfer.send_sftp', return_value={'status': 'ok'}) as send:
+            asyncio.run(self.edge.forward_image({'key': key, 'reason': 'positive'}))
+        message = send.call_args.args[1]
+        self.assertTrue(message['filename'].startswith('pi_Rcv'))
+        self.assertEqual(message['cycle_id'], 'AABBCCDDEEFF-00000001')
+        self.assertTrue(self.edge.store.image(key)['result']['forwarded'])
+        # Terminal state remains the queue worker/aggregation loop's responsibility.
+        self.assertFalse(self.edge.store.image(key)['terminal'])
+
+    def test_sftp_heartbeat_ignores_http_url(self):
+        self.edge.CLOUD_TRANSFER_MODE = 'sftp'
+        self.edge.LOCAL_MODE = False
+        self.edge.MAIN_SERVER_URL = 'http://must-not-be-used/upload'
+        with patch('file_transfer.send_sftp_json', return_value={'status': 'ok'}) as send:
+            asyncio.run(self.edge.send_heartbeat())
+        self.assertEqual(send.call_args.args[1], 'heartbeat')
+        self.assertIn('observed_at', send.call_args.args[0])
 
 
 if __name__ == '__main__':

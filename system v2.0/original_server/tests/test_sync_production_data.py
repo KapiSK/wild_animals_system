@@ -44,7 +44,7 @@ class SyncTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / '.disable_notifications').touch()
             smtp = Mock()
-            env = {'Path': Path, 'APP_DIR': tmp, 'logger': Mock(), 'smtplib': smtp}
+            env = {'Path': Path, 'STATE_DIR': Path(tmp), 'logger': Mock(), 'smtplib': smtp}
             exec(compile(ast.Module(body=[function], type_ignores=[]), str(server), 'exec'), env)
             self.assertFalse(env['send_email']('test', 'body'))
             smtp.SMTP.assert_not_called()

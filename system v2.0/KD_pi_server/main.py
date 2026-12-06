@@ -16,12 +16,12 @@ from dotenv import load_dotenv
 import httpx
 from detector import Detector
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pipeline_common import (Store, worker, receive_file, validate_jpeg,
                              image_identity, InvalidUpload, ReceiptConflict,
                              StorageFull, sync_directory)
 
-load_dotenv()
+load_dotenv(Path(os.environ.get('WILD_ANIMAL_STATE_DIR', Path(__file__).resolve().parent)) / '.env')
 UPLOAD_DIR = os.path.abspath(os.getenv("UPLOAD_DIR", "uploads"))
 MAIN_SERVER_URL = os.getenv("MAIN_SERVER_URL")
 CLOUD_TRANSFER_MODE = os.getenv("CLOUD_TRANSFER_MODE", "http").lower()
@@ -125,17 +125,14 @@ async def forward_image(payload):
     started = time.perf_counter()
     if CLOUD_TRANSFER_MODE == 'sftp':
         # Optional cloud sender is separate from the camera SFTP inbox.
-        from file_transfer import send_sftp
-        message = {'version':1, 'kind':'image', 'filename':metadata['original_filename'],
+        from file_transfer import config_from_env, send_sftp
+        received_tag = time.strftime('%H%M%S', time.localtime(row['received']))
+        message = {'version':1, 'kind':'image', 'filename':f"pi_Rcv{received_tag}_{metadata['original_filename']}",
                    'cycle_id':row['cycle'], 'image_index':row['idx'], 'sha256':row['hash'],
                    'size':metadata['size'], 'captured_at':metadata.get('captured_at'),
                    'edge_received_at':str(row['received']), 'edge_decision':row['result']['decision'],
                    'transfer_reason':payload['reason']}
-        config = {'host':os.getenv('SFTP_HOST'), 'port':os.getenv('SFTP_PORT','22'),
-                  'username':os.getenv('SFTP_USER'), 'key_filename':os.getenv('SFTP_KEY_FILE'),
-                  'known_hosts':os.getenv('SFTP_KNOWN_HOSTS'), 'remote_root':os.getenv('SFTP_REMOTE_ROOT','/transfer'),
-                  'passphrase':os.getenv('SFTP_KEY_PASSPHRASE'), 'timeout':os.getenv('SFTP_TIMEOUT','30')}
-        await asyncio.to_thread(send_sftp, row['path'], message, config)
+        await asyncio.to_thread(send_sftp, row['path'], message, config_from_env())
     else:
         async with httpx.AsyncClient(verify=False, timeout=30.0) as client:
             with open(row['path'], 'rb') as image_file:
@@ -174,22 +171,38 @@ def cleanup_auxiliary_files():
                 path.unlink(missing_ok=True)
 
 
+async def send_heartbeat():
+    if LOCAL_MODE:
+        return
+    payload = {'node_id': os.getenv('NODE_ID', 'pi'), 'status': 'alive', 'observed_at': time.time()}
+    if CLOUD_TRANSFER_MODE == 'sftp':
+        from file_transfer import config_from_env, send_sftp_json
+        await asyncio.to_thread(send_sftp_json, payload, 'heartbeat', config_from_env())
+    elif MAIN_SERVER_URL:
+        parsed = urlparse(MAIN_SERVER_URL)
+        async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
+            response = await client.post(f"{parsed.scheme}://{parsed.netloc}/api/v1/heartbeat",
+                                        headers={'X-API-KEY': API_TOKEN}, json=payload)
+            response.raise_for_status()
+
+
 async def periodic_heartbeat():
     while True:
+        delay = 3600
         try:
-            if MAIN_SERVER_URL and not LOCAL_MODE:
-                parsed = urlparse(MAIN_SERVER_URL)
-                async with httpx.AsyncClient(verify=False, timeout=10.0) as client:
-                    await client.post(f"{parsed.scheme}://{parsed.netloc}/api/v1/heartbeat",
-                        headers={'X-API-KEY': API_TOKEN}, json={'node_id': 'pi', 'status': 'alive'})
+            await send_heartbeat()
         except Exception:
             logger.exception("Heartbeat failed")
-        await asyncio.sleep(3600)
+            delay = 60
+        await asyncio.sleep(delay)
 
 
 @asynccontextmanager
 async def lifespan(app):
     global detector
+    if CLOUD_TRANSFER_MODE == 'sftp' and not LOCAL_MODE:
+        from file_transfer import config_from_env, validate_config
+        validate_config(config_from_env())
     detector = await asyncio.to_thread(Detector)
     tasks = [asyncio.create_task(worker(store, 'infer', infer_image)),
              asyncio.create_task(worker(store, 'forward', forward_image)),
@@ -271,7 +284,7 @@ async def upload_esp_log(request: Request, api_key: str = Depends(verify_api_tok
         destination = logs / (digest+'.log')
         await asyncio.to_thread(os.replace, temporary, destination)
         await asyncio.to_thread(sync_directory, logs)
-        return {'status': 'ok', 'sha256': digest, 'size': size}
+        return {'status': 'ok', 'sha256': digest, 'size': size, 'receipt_id': 'log:' + digest}
     except Exception as exc:
         raise upload_error(exc) from exc
     finally:

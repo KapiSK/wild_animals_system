@@ -89,7 +89,7 @@ constexpr char WIFI_PASS[] = "wakaW1sat0";
 constexpr uint32_t WIFI_TIMEOUT =
     30000; // Wi-Fi connection attempt timeout (ms)
 constexpr char PI_MDNS_HOST[] =
-    "raspberrypi"; // PiのmDNSホスト名（.localを除く）
+    "edge"; // PiのmDNSホスト名（.localを除く）
 
 // These will be populated after mDNS resolution
 IPAddress PI_IP;

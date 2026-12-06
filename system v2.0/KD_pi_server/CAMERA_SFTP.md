@@ -17,7 +17,9 @@ OV5640を直接配線し、撮影・SD保存はユーザー環境で動作確認
 6. カメラが受領通知を照合して送信済みと判断する。Piでは既存の推論キューが処理を続ける。
 
 成功通知は推論完了ではなく、Piへの保存完了を意味する。PiのAPI停止中や受信エラー時は成功通知を出さず、転送ファイルを残す。
-Piからクラウドへの転送は別設定。現状は `file_transfer.py` がリポジトリにないため、クラウドSFTP送信は未完成。まず `CLOUD_TRANSFER_MODE=http` と `LOCAL_MODE=True` でカメラ→Piを確認する。
+Piからクラウドへの画像・稼働通知もSFTPに対応しています。送信設定は
+[SFTP導入手順](../../deploy/SFTP_DEPLOYMENT.md) を参照してください。satosの導入手順も同資料から参照できます。
+カメラ→Piだけを先に確認する場合は `LOCAL_MODE=True` でクラウド送信を保留します。
 
 ## 1. PiのAPI
 
@@ -106,10 +108,11 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
 
 ```bash
 cd /opt/wild_animals
-KD_pi_server/venv/bin/python transfer_receiver.py --transport sftp --role edge --env-file KD_pi_server/.env.transfer
+"system v2.0/KD_pi_server/venv/bin/python" transfer_receiver.py --transport sftp --role edge --env-file "system v2.0/KD_pi_server/.env.transfer"
 ```
 
-サービス化には `deploy/wild-animal-edge-sftp-inbox.service.example` のユーザー・パスを合わせて使用する。
+APIサービス登録後、`sudo bash "system v2.0/KD_pi_server/setup_sftp_inbox.sh"` でサービス化できます。
+移行済みのvenv・旧設定を指定するオプションは上記のSFTP導入手順を参照してください。
 APIも別プロセスとして起動しておく。APIを先に起動すると、受信処理が `status.json` に `status: ok` を公開する。
 受信処理は新しいグループ設定を反映したログインセッション、またはsystemdから起動する。
 
@@ -142,7 +145,7 @@ Arduino IDEでの準備と検証条件は [BUILD.md](../KD_edge_cam/BUILD.md) �
 ローカルの受信結合テスト：
 
 ```bash
-python -m unittest discover -s KD_pi_server -p test_camera_sftp.py -v
+python -m unittest discover -s "system v2.0/KD_pi_server" -p test_camera_sftp.py -v
 ```
 
 このテストは実際のAPI・保存処理を使用するが、SSH接続、カメラのビルド、推論モデルの実行を対象にしない。

@@ -1,8 +1,9 @@
-"""Import camera SFTP manifests through the edge server's durable HTTP API.
+"""Import SFTP manifests through an edge/cloud server's local durable HTTP API.
 
 OpenSSH handles authentication and uploads; this process never opens an SSH port.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import logging
@@ -10,14 +11,32 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
+import tempfile
 import time
 import uuid
+from urllib.parse import urlsplit
 
 import httpx
 from dotenv import load_dotenv
 from pipeline_common import image_identity, sync_directory
+from transfer_protocol import IMAGE_HEADERS, VIDEO_HEADERS, LIMITS, ROLE_KINDS, validate_manifest
 
 logger = logging.getLogger(__name__)
+
+
+@contextlib.contextmanager
+def regular_file(path, limit):
+    # On Linux, reject symlinks atomically and never block on an uploaded FIFO.
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    if path.is_symlink():
+        raise ValueError('Symlink uploads are not supported')
+    fd = os.open(path, flags)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+            raise ValueError('Invalid uploaded file type/size')
+        yield stream
 
 
 def publish(path, value):
@@ -34,59 +53,77 @@ def publish(path, value):
 
 
 class Inbox:
-    def __init__(self, root, api_url, api_token, min_free=64 * 1024 * 1024):
+    def __init__(self, root, api_url, api_token, min_free=64 * 1024 * 1024, role='edge'):
         self.root = Path(root)
         self.api_url = api_url.rstrip('/')
         self.api_token = api_token
         self.min_free = min_free
+        if role not in ROLE_KINDS:
+            raise ValueError('Unknown receiver role')
+        self.role = role
         for name in ('incoming', 'receipts'):
+            if (self.root / name).is_symlink():
+                raise ValueError('Inbox directories must not be symlinks')
             (self.root / name).mkdir(parents=True, exist_ok=True)
+        self.processing = self.root / '.processing'
+        if self.processing.is_symlink():
+            raise ValueError('Snapshot directory must not be a symlink')
+        self.processing.mkdir(mode=0o700, exist_ok=True)
 
     def process(self, ready, client):
         token = ready.stem
         if not re.fullmatch(r'[0-9a-f]{32}', token):
             raise ValueError('Invalid transfer token')
         data_path = ready.with_suffix('.data')
-        if ready.is_symlink() or data_path.is_symlink():
-            raise ValueError('Symlink uploads are not supported')
-        if ready.stat().st_size > 16384:
+        with regular_file(ready, 16384) as source:
+            body = source.read(16385)
+        if len(body) > 16384:
             raise ValueError('Manifest too large')
-        manifest = json.loads(ready.read_text(encoding='utf-8'))
-        if manifest.get('version') != 1 or manifest.get('kind') not in ('image', 'log'):
-            raise ValueError('Unsupported manifest')
+        manifest = json.loads(body)
+        receipt_id = validate_manifest(manifest, self.role)
         is_image = manifest['kind'] == 'image'
-        limit = (16 if is_image else 2) * 1024 * 1024
-        size = manifest.get('size')
-        digest = manifest.get('sha256', '')
-        if type(size) is not int or not 0 < size <= limit:
-            raise ValueError('Invalid size')
-        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
-            raise ValueError('Invalid SHA256')
-        filename = manifest.get('filename', '')
-        if not isinstance(filename, str) or '/' in filename or '\\' in filename:
-            raise ValueError('Invalid filename')
-        if is_image:
-            _, _, receipt_id = image_identity(filename, manifest.get('cycle_id'), manifest.get('image_index'))
-        else:
-            receipt_id = 'log:' + digest
-        # Bounded read creates a stable snapshot even if the uploader rewrites it.
-        with data_path.open('rb') as stream:
-            data = stream.read(limit + 1)
-        if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
-            raise ValueError('Data size/hash mismatch')
+        size, digest, filename = manifest['size'], manifest['sha256'], manifest['filename']
+        if shutil.disk_usage(self.root).free < self.min_free + size:
+            raise OSError('Insufficient storage for a stable upload snapshot')
         headers = {'X-API-KEY': self.api_token, 'X-Content-SHA256': digest,
-                   'Content-Type': 'image/jpeg' if is_image else 'text/plain'}
+                   'X-File-Size': str(size)}
         if is_image:
-            headers.update({'X-File-Name': filename, 'X-Cycle-Id': manifest['cycle_id'],
-                            'X-Img-Index': str(manifest['image_index'])})
-            if manifest.get('captured_at'):
-                headers['X-Captured-At'] = str(manifest['captured_at'])
-        response = client.post(self.api_url + ('/upload' if is_image else '/esp_log'),
-                               content=data, headers=headers)
+            cycle, index, _ = image_identity(filename, manifest.get('cycle_id'), manifest.get('image_index'))
+            headers.update({'X-File-Name': filename, 'X-Cycle-Id': cycle, 'X-Img-Index': str(index)})
+            headers.update({header: str(manifest[key]) for key, header in IMAGE_HEADERS.items()
+                            if manifest.get(key) is not None})
+        # Snapshot before calling the API: uploaders may still hold a write handle.
+        # Disk-backed streaming keeps memory bounded even with concurrent imports.
+        with tempfile.TemporaryFile(dir=self.processing) as snapshot:
+            calculated, count = hashlib.sha256(), 0
+            with regular_file(data_path, LIMITS[manifest['kind']]) as source:
+                while chunk := source.read(64 * 1024):
+                    count += len(chunk)
+                    if count > size:
+                        raise ValueError('Data size mismatch')
+                    calculated.update(chunk)
+                    snapshot.write(chunk)
+            if count != size or calculated.hexdigest() != digest:
+                raise ValueError('Data size/hash mismatch')
+            snapshot.seek(0)
+            if self.role == 'cloud' and manifest['kind'] in ('image', 'video'):
+                is_video = manifest['kind'] == 'video'
+                if is_video:
+                    headers.update({header: manifest[key] for key, header in VIDEO_HEADERS.items()})
+                response = client.post(self.api_url + ('/upload_video' if is_video else '/upload'), headers=headers,
+                                       files={'file': (filename, snapshot, 'video/quicktime' if is_video else 'image/jpeg')})
+            else:
+                endpoint = ('/upload' if is_image else '/esp_log' if self.role == 'edge'
+                            else '/api/telemetry' if manifest['kind'] == 'telemetry' else '/api/v1/heartbeat')
+                headers['Content-Type'] = ('image/jpeg' if is_image else 'text/plain'
+                                           if self.role == 'edge' else 'application/json')
+                headers['Content-Length'] = str(size)
+                response = client.post(self.api_url + endpoint, headers=headers,
+                                       content=iter(lambda: snapshot.read(64 * 1024), b''))
         response.raise_for_status()
         receipt = response.json()
         if (receipt.get('status') != 'ok' or receipt.get('sha256') != digest or
-                (is_image and receipt.get('receipt_id') != receipt_id)):
+                (manifest['kind'] != 'log' and receipt.get('receipt_id') != receipt_id)):
             raise ValueError('API did not confirm matching durable receipt')
         publish(self.root / 'receipts' / (token + '.json'),
                 {'status': 'ok', 'sha256': digest, 'receipt_id': receipt_id})
@@ -100,11 +137,12 @@ class Inbox:
             response = client.get(self.api_url + '/healthz')
             response.raise_for_status()
             status = response.json()
-            healthy = status.get('status') == 'ok' and shutil.disk_usage(self.root).free >= self.min_free
-        except (httpx.HTTPError, ValueError):
+            healthy = isinstance(status, dict) and status.get('status') == 'ok' and shutil.disk_usage(self.root).free >= self.min_free
+        except (OSError, httpx.HTTPError, ValueError, TypeError):
             healthy = False
         publish(self.root / 'status.json',
-                {'status': 'ok' if healthy else 'unavailable', 'utc_epoch': int(time.time())})
+                {'status': 'ok' if healthy else 'unavailable', 'utc_epoch': int(time.time()),
+                 'role': self.role, 'kinds': sorted(ROLE_KINDS[self.role])})
         if not healthy:
             return
         for ready in sorted((self.root / 'incoming').glob('*.ready')):
@@ -118,20 +156,31 @@ class Inbox:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--transport', choices=['sftp'], default='sftp')
-    parser.add_argument('--role', choices=['edge'], default='edge')
+    parser.add_argument('--role', choices=['edge', 'cloud'], default='edge')
     parser.add_argument('--env-file', required=True)
     args = parser.parse_args()
     load_dotenv(args.env_file)
     token = os.environ.get('API_TOKEN')
     if not token or token == 'CHANGE_ME':
-        parser.error('Set API_TOKEN to match KD_pi_server/.env')
-    inbox = Inbox(os.environ['TRANSFER_ROOT'], os.getenv('INGEST_API_URL', 'http://127.0.0.1:8000'),
-                  token, int(os.getenv('MIN_FREE_MB', '64')) * 1024 * 1024)
+        parser.error('Set API_TOKEN to match the local API .env')
+    url = os.getenv('INGEST_API_URL', 'http://127.0.0.1:8000')
+    if urlsplit(url).scheme != 'http' or urlsplit(url).hostname not in ('127.0.0.1', '::1', 'localhost'):
+        parser.error('INGEST_API_URL must point to the local HTTP API')
+    inbox = Inbox(os.environ['TRANSFER_ROOT'], url, token,
+                  int(os.getenv('MIN_FREE_MB', '64')) * 1024 * 1024, role=args.role)
     logging.basicConfig(level=logging.INFO)
-    with httpx.Client(timeout=10, trust_env=False) as client:
-        while True:
-            inbox.scan(client)
-            time.sleep(0.25)
+    # One importer per inbox. Do not race another process over ready/receipt files.
+    import fcntl
+    with (inbox.root / '.import.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with httpx.Client(timeout=60, trust_env=False) as client:
+            while True:
+                try:
+                    inbox.scan(client)
+                except OSError:
+                    logger.exception('Inbox unavailable; retaining uploads')
+                    time.sleep(5)
+                time.sleep(0.25)
 
 
 if __name__ == '__main__':
