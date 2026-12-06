@@ -41,6 +41,28 @@ journalctl -u wild-animal-edge-sftp-inbox.service -n 50 --no-pager
 サービス登録後、モデル読み込みと実際の受信成功を確認してください。
 以下の旧ガイドより、この節の配置・コマンドを優先してください。
 
+### Piでの容量不足を防ぐ依存インストール
+
+セットアップは公式CPUインデックスからPyTorchとTorchVisionを先に導入します。
+`constraints-pi-cpu.txt` でCPU版の組み合わせを固定し、後続のUltralyticsの
+依存解決でCUDA版へ切り替わらないようにします。このファイルもPiへ配置してください。
+全pipインストールでキャッシュを無効化し、一時保存先をKD_pi_server内の
+`.pip-tmp` に指定します。対応CPU wheelがない場合はエラーで停止します。
+既にダウンロードされたpipキャッシュは自動削除しません。
+
+容量不足から再実行する際は、親フォルダから次を実行します。
+
+```bash
+df -h . /tmp
+df -i . /tmp
+"wild_animals_system/system v2.0/KD_pi_server/venv/bin/python" -m pip cache purge
+sudo bash "wild_animals_system/system v2.0/KD_pi_server/setup_pi_services.sh"
+```
+
+`pip cache purge` は現在のユーザーのpipダウンロードキャッシュを削除します。
+画像・モデル・インストール済みパッケージは削除しません。
+空き容量がなお不足する場合は、使用量を確認してから不要なデータを整理してください。
+
 ## KD_edge_camとの連携
 
 カメラからのSFTP受信は [CAMERA_SFTP.md](CAMERA_SFTP.md) を参照してください。

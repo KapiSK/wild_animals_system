@@ -35,7 +35,7 @@ fi
 
 # pip のアップデート
 echo "Upgrading pip..."
-sudo -u "$RUN_USER" "$VENV_DIR/bin/pip" install --upgrade pip
+sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --upgrade pip
 
 # テスト環境の初期設定 (setup_local_test.py を利用)
 # setup_local_test.py の中で pip install -r requirements.txt も実行されます
@@ -54,7 +54,7 @@ User=$RUN_USER
 Group=$RUN_USER
 WorkingDirectory=$BASE_DIR
 Environment="PATH=$VENV_DIR/bin:/usr/local/bin:/usr/bin:/bin"
-ExecStart=$VENV_DIR/bin/python server.py
+ExecStart="$VENV_DIR/bin/python" server.py
 Restart=always
 RestartSec=5
 

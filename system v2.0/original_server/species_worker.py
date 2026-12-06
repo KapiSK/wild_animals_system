@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# Shared modules live at the repository root, above system v2.0/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pipeline_common import Store, worker
 from original_server.species_classifier import SpeciesClassifier
 from original_server.species_jobs import classify_job

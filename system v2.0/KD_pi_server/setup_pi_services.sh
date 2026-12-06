@@ -16,7 +16,7 @@ RUN_GROUP=$(id -gn "$RUN_USER")
 SERVICE_NAME=wild-animal-edge-main
 INBOX_NAME=wild-animal-edge-sftp-inbox
 
-for required in "$BASE_DIR/main.py" "$BASE_DIR/requirements.txt" "$REPO_DIR/pipeline_common.py" "$REPO_DIR/transfer_receiver.py"; do
+for required in "$BASE_DIR/main.py" "$BASE_DIR/requirements.txt" "$BASE_DIR/constraints-pi-cpu.txt" "$REPO_DIR/pipeline_common.py" "$REPO_DIR/transfer_receiver.py"; do
     if [ ! -f "$required" ]; then
         echo "Missing required file: $required" >&2
         exit 1
@@ -37,8 +37,22 @@ apt-get install -y python3-pip python3-venv python3-opencv python3-numpy libgl1 
 if [ ! -x "$VENV_DIR/bin/python" ]; then
     sudo -u "$RUN_USER" python3 -m venv --system-site-packages "$VENV_DIR"
 fi
-sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --upgrade pip
-sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install -r "$BASE_DIR/requirements.txt"
+# Keep large temporary downloads on the checkout filesystem, not /tmp (tmpfs).
+PIP_TEMP_DIR="$BASE_DIR/.pip-tmp"
+sudo -u "$RUN_USER" mkdir -p "$PIP_TEMP_DIR"
+pip_install() {
+    sudo -u "$RUN_USER" env TMPDIR="$PIP_TEMP_DIR" \
+        "$VENV_DIR/bin/python" -m pip install --no-cache-dir "$@"
+}
+pip_install --upgrade pip
+# Install from the official CPU index before Ultralytics resolves torch.
+# Exact +cpu constraints prevent subsequent resolution from selecting CUDA wheels.
+pip_install --index-url https://download.pytorch.org/whl/cpu \
+    --only-binary=:all: -c "$BASE_DIR/constraints-pi-cpu.txt" torch torchvision
+pip_install -c "$BASE_DIR/constraints-pi-cpu.txt" -r "$BASE_DIR/requirements.txt"
+sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -c \
+    'import torch, torchvision; assert torch.version.cuda is None, "Expected CPU-only PyTorch"; print("PyTorch:", torch.__version__, "TorchVision:", torchvision.__version__)'
+
 
 # Preserve existing settings. The default model lives at repository-root/models.
 if [ ! -f "$BASE_DIR/.env" ]; then

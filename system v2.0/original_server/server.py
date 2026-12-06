@@ -26,7 +26,8 @@ import sys
 import hashlib
 import html
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+# Shared modules live at the repository root, above system v2.0/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pipeline_common import (Store, worker, receive_file, validate_jpeg, image_identity,
                              InvalidUpload, ReceiptConflict, StorageFull, sync_directory)
 try:
