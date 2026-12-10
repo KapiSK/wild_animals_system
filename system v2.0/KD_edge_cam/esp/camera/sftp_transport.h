@@ -117,9 +117,8 @@ public:
     if (!protocol.begin()) return reject("SFTP v3 negotiation failed");
     failure = "OK"; return true;
   }
-  bool putFile(const String &remote, File &file) {
+  bool putFile(const String &remote, File &file, uint8_t (&buffer)[2048]) {
     if (!connected() || !protocol.open(path(remote).c_str(), true)) return false;
-    uint8_t buffer[2048];
     size_t sent = 0, expected = file.size();
     while (sent < expected && remaining()) {
       int n = file.read(buffer, sizeof(buffer));

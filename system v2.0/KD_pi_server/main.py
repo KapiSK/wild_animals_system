@@ -126,8 +126,7 @@ async def forward_image(payload):
     if CLOUD_TRANSFER_MODE == 'sftp':
         # Optional cloud sender is separate from the camera SFTP inbox.
         from file_transfer import config_from_env, send_sftp
-        received_tag = time.strftime('%H%M%S', time.localtime(row['received']))
-        message = {'version':1, 'kind':'image', 'filename':f"pi_Rcv{received_tag}_{metadata['original_filename']}",
+        message = {'version':1, 'kind':'image', 'filename':metadata['original_filename'],
                    'cycle_id':row['cycle'], 'image_index':row['idx'], 'sha256':row['hash'],
                    'size':metadata['size'], 'captured_at':metadata.get('captured_at'),
                    'edge_received_at':str(row['received']), 'edge_decision':row['result']['decision'],

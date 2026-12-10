@@ -2,6 +2,8 @@
 #include <Arduino.h>
 #include <FS.h>
 #include <WiFi.h>
+#include <errno.h>
+#include <lwip/sockets.h>
 
 // Small passive FTP client. No image-sized RAM allocation; control replies and
 // receipt JSON are bounded. Network timeouts also respect the wake-cycle budget.
@@ -88,13 +90,16 @@ class CameraFtpClient {
     size_t sent = 0;
     uint32_t progress = millis();
     while (sent < size && remaining() && data.connected() && millis()-progress < 5000) {
-      int room = data.availableForWrite();
-      if (room <= 0) { delay(1); continue; }
-      size_t chunk = size-sent;
-      if (chunk > (size_t)room) chunk = room;
-      size_t written = data.write(bytes+sent, chunk);
-      if (written) { sent += written; progress = millis(); }
-      else delay(1);
+      // A nonblocking send keeps both the stall timeout and wake budget effective.
+      ssize_t written = send(data.fd(), bytes + sent, size - sent, MSG_DONTWAIT);
+      if (written > 0) {
+        sent += written;
+        progress = millis();
+      } else if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+        delay(1);
+      } else {
+        return false;
+      }
     }
     return sent == size;
   }
@@ -126,13 +131,12 @@ public:
     return true;
   }
 
-  bool putFile(const String &remote, File &file) {
+  bool putFile(const String &remote, File &file, uint8_t (&buffer)[2048]) {
     WiFiClient data;
     if (!passive(data)) return false;
     String line;
     int code = command("STOR " + remote, line);
     if (code != 125 && code != 150) { data.stop(); return false; }
-    uint8_t buffer[2048];
     size_t total = 0, expected = file.size();
     while (total < expected && remaining()) {
       int count = file.read(buffer, sizeof(buffer));

@@ -212,6 +212,8 @@ class CameraSftpTest(unittest.TestCase):
         with patch('file_transfer.send_sftp', return_value={'status': 'ok'}) as send:
             asyncio.run(self.edge.forward_image({'key': key, 'reason': 'positive'}))
         message = send.call_args.args[1]
+        from transfer_protocol import validate_manifest
+        self.assertEqual(validate_manifest(message, role='cloud'), key)
         self.assertTrue(message['filename'].startswith('pi_Rcv'))
         self.assertEqual(message['cycle_id'], 'AABBCCDDEEFF-00000001')
         self.assertTrue(self.edge.store.image(key)['result']['forwarded'])

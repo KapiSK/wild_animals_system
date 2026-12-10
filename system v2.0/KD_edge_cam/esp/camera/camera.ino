@@ -88,8 +88,8 @@ constexpr uint8_t PIN_FLASH = 6;     // Flash LED (5VA DCDC) Control Output
 // Network Configuration
 // =======================================================
 namespace net {
-constexpr char WIFI_SSID[] = "SLAB-g";
-constexpr char WIFI_PASS[] = "wakaW1sat0";
+constexpr char WIFI_SSID[] = "aterm-e1ab3a";
+constexpr char WIFI_PASS[] = "7cac2cfd46f83";
 constexpr uint32_t WIFI_TIMEOUT =
     30000; // Wi-Fi connection attempt timeout (ms)
 constexpr char PI_MDNS_HOST[] =
@@ -717,7 +717,10 @@ static bool uploadTransferFile(const String &path, const String &cycleId, int im
   File file = SD.open(path, FILE_READ);
   if (!file || !file.size()) { file.close(); return false; }
   size_t size = file.size(), hashed = 0;
-  uint8_t buffer[2048], hash[32];
+  // Uploads run serially on the loop task. Reuse this storage for hashing
+  // and transmission so neither buffer consumes the task's stack.
+  static uint8_t buffer[2048];
+  uint8_t hash[32];
   mbedtls_sha256_context ctx;
   mbedtls_sha256_init(&ctx);
   mbedtls_sha256_starts(&ctx, 0);
@@ -754,8 +757,10 @@ static bool uploadTransferFile(const String &path, const String &cycleId, int im
   }
   String body;
   serializeJson(manifest, body);
-  LOG_PRINTF(FILE_TRANSFER_TAG " Sending cid=%s image=%d bytes=%lu\n", cycleId.c_str(), imgIdx, (unsigned long)size);
-  bool sent = g_fileTransfer.putFile(base+".data.part", file);
+  LOG_PRINTF(FILE_TRANSFER_TAG " Sending cid=%s image=%d bytes=%lu stack_min=%lu\n",
+             cycleId.c_str(), imgIdx, (unsigned long)size,
+             (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
+  bool sent = g_fileTransfer.putFile(base+".data.part", file, buffer);
   file.close();
   sent = sent && g_fileTransfer.renameFile(base+".data.part", base+".data") &&
          g_fileTransfer.putText(base+".json.part", body) && g_fileTransfer.renameFile(base+".json.part", base+".ready");

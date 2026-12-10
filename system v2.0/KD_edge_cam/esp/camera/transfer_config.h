@@ -44,5 +44,5 @@
 #define CAMERA_FTP_USER "camera"
 #endif
 #ifndef CAMERA_FTP_PASSWORD
-#define CAMERA_FTP_PASSWORD "" // Set in transfer_secrets.h; match the shared account in FTP_ACCOUNTS.
+#define CAMERA_FTP_PASSWORD "wakaW1sat0" // Set in transfer_secrets.h; match the shared account in FTP_ACCOUNTS.
 #endif
