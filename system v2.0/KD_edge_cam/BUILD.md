@@ -1,6 +1,6 @@
 # カメラのビルド検証
 
-対象：`esp/camera/camera.ino`（SFTP版）。
+対象：`esp/camera/camera.ino`（既定FTP）。本番用のアカウント設定は [カメラFTP運用手順](../KD_pi_server/CAMERA_FTP.md) を参照。以下のSFTP検証記録はモード2のものです。
 使用機材：XIAO ESP32S3 Plus、直接配線のOV5640、SDカード。
 撮影・SD保存はユーザー環境で動作確認済み。既存GPIO割り当てを維持する。
 実機への書き込みはユーザーがArduino IDEで行う。CLIはコンパイル検証専用。
@@ -8,7 +8,7 @@
 ## Arduino IDEでの準備
 
 1. `esp/camera/camera.ino` を開く。
-2. ライブラリマネージャーでArduinoJson 7.0.4とLibSSH-ESP32 5.9.0を用意する。下記CLI用の `.build/arduino` はIDEのライブラリ保存先とは別。
+2. ライブラリマネージャーでArduinoJson 7.0.4を用意する。SFTPを選ぶ場合はLibSSH-ESP32 5.9.0も用意する。下記CLI用の `.build/arduino` はIDEのライブラリ保存先とは別。
 3. PSRAMを `OPI PSRAM` に設定する。
 4. 既に撮影・SD保存が動いている基板・Flashサイズ・パーティション設定を控え、下記の検証条件と比較する。CLIの8MB設定をPlusの推奨設定としてそのまま転記しない。
 5. `transfer_secrets.h` を設定し、IDEの「検証」でコンパイルしてから書き込む。SFTP接続にはSDカード上の秘密鍵も必要。

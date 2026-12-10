@@ -6,6 +6,8 @@
 
 ## 1. クラウドを先に更新
 
+satosの旧コード・保存データは、Git更新前に[旧アプリ退避手順](../../deploy/OLD_APP_BACKUP.md)の `satos` で保管できます。
+
 [共通導入手順](../../deploy/SFTP_DEPLOYMENT.md) に従い、クラウドAPIとimporterを更新します。
 `status.json` の `kinds` に `image`、`video`、`telemetry` があることを確認してください。
 新しい `original_server/video_receipts.py` も配置します。

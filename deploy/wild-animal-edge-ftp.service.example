@@ -1,14 +1,14 @@
 [Unit]
 Description=Wild animals camera FTP receiver
 Wants=network-online.target
-After=network-online.target wild-animal-edge-main.service
+After=network-online.target kd-edge.service
 
 [Service]
 Type=simple
 # Replace user, checkout and venv paths to match the existing Pi service.
 User=wildcam
-WorkingDirectory=/opt/wild_animals
-ExecStart=/opt/wild_animals/KD_pi_server/venv/bin/python /opt/wild_animals/transfer_receiver.py --transport ftp --role edge --env-file /opt/wild_animals/KD_pi_server/.env.transfer
+WorkingDirectory=/opt/wild_animals/system v2.0/KD_pi_server
+ExecStart="/opt/wild_animals/system v2.0/KD_pi_server/venv/bin/python" camera_ftp.py --env-file .env.camera-ftp
 Restart=on-failure
 RestartSec=5
 UMask=0027

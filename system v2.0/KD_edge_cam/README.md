@@ -4,8 +4,7 @@ PIC16LF18313 + EKMC2606812Kによる感度調整対応版は [アナログPIR版
 
 PIC12F629とPaPIRsのHIGH割合判定を単体で試す場合は [PIC単体テスト](pic/pir_ratio_test/README.md) を参照。本番のPIC電源制御とは別ファームウェア。
 
-連携先は `KD_pi_server`、カメラからの転送方式はSFTP。
-接続設定・Piの受信処理・確認手順は [SFTP連携ガイド](../KD_pi_server/CAMERA_SFTP.md) を参照。
+連携先は `KD_pi_server`。自作カメラは共通のFTPアカウントを使用します。接続設定・受領確認は [カメラFTP運用手順](../KD_pi_server/CAMERA_FTP.md) を参照。
 
 2026-11-06 時点のソースコードに基づく整理。実機動作・ビルドの確認結果ではない。
 使用基板は **XIAO ESP32S3 Plus**（ユーザー確認済み）。
@@ -21,7 +20,7 @@ SFTP版のコンパイル確認結果とArduino IDEでの準備は [BUILD.md](BU
 | --- | --- |
 | `pic/main.c` | PIC12F629 / XC8。PIR検知、ESP32への給電、完了信号とタイムアウトによる電源遮断、撮影後の待機 |
 | `esp/camera/camera.ino` | XIAO ESP32-S3用。撮影、SD保存、Wi-Fi接続、SFTP/FTP/HTTP転送、PICへの終了通知 |
-| `esp/camera/transfer_config.h` | 転送方式と接続設定。既定はSFTP |
+| `esp/camera/transfer_config.h` | 転送方式と接続設定。既定はFTP |
 | `esp/camera/transfer_secrets.h.example` | ローカル設定のひな型。SFTPホスト鍵指紋、SD上の秘密鍵パスなど |
 | `esp/camera/{sftp_transport,sftp_protocol,ftp_transport}.h` | ファイル転送実装 |
 | `esp/camera_s3_plus/camera/` | Sense Plus向けと記載された別系統。HTTP転送を実装。上記との統合・廃止は未決定 |
@@ -62,7 +61,7 @@ SDのSPIはCS=21、MOSI=9、MISO=8、SCK=7。GPIO4の電池監視は定義のみ
 - サイクルIDはMACアドレスとSD上の連番から生成する。
 - 画像は `/archive/<CID>/<CID>-<1〜3><n|d>.jpg` に保存する。`n`は夜、`d`は昼。
 - サイクルごとに `esp_chunk.log` と `capture_meta.json` を保存する。
-- `/seq.txt` に連番、`/logs/uploaded_cids.txt` に転送済み履歴、`/logs/retry_cursor.txt` に再送巡回位置を保存する。
+- `/seq.txt` に連番、`/logs/uploaded_cids.txt` に転送済み履歴を保存する。SFTP対応版は未送信サイクルを `/logs/pending_ready` と `/logs/pending_next` で管理する。旧 `retry_cursor.txt` は初回移行時の優先順に使用する。
 - 転送方式は `CAMERA_TRANSFER_MODE` で選択する（0=HTTP、1=FTP、2=SFTP）。
 - SFTPはホスト鍵指紋の照合とSD上の秘密鍵を使用する。既定値だけでは接続設定は完成しない。
 - 転送先はファイルの受領応答を返す必要がある。ファームウェアはSHA-256などを照合して成功を判定するため、一般的なファイルサーバーだけでは受信処理が完結しない。

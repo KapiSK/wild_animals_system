@@ -1,5 +1,7 @@
 # カメラ・エッジ・satos・クラウドのSFTP運用
 
+本番カメラ→エッジには [カメラFTP運用手順](../system%20v2.0/KD_pi_server/CAMERA_FTP.md) を使います。以下のカメラ向けOpenSSH設定はSFTPを選択した場合に適用します。エッジ→クラウドとsatos→クラウドは引き続き本資料のSFTP設定を使います。
+
 対象は `system v2.0/KD_edge_cam/esp/camera`、`KD_pi_server`、`satos`、`original_server` です。
 satosの導入・既存状態の引継ぎは [satos/SFTP.md](../system%20v2.0/satos/SFTP.md) を参照してください。
 `esp/camera_s3_plus` は別のHTTP版スケッチです。本手順では運用対象の `esp/camera` を使用します。
@@ -34,6 +36,8 @@ Web管理画面もHTTP/HTTPSのままです。SSHにWeb画面の役割を持た�
 
 ## 配置するファイル
 
+旧配置で稼働中の本番機は、Git更新前に[クラウド移行手順](../system%20v2.0/original_server/PRODUCTION_MIGRATION.md)・[エッジ移行手順](../system%20v2.0/KD_pi_server/PRODUCTION_MIGRATION.md)に従い、旧コード・venv・設定・データを復旧できる状態にします。SQLiteは書き込みを停止した状態のスナップショットなどで整合性を確保します。更新後は各ノードの `migrate_production.sh --check` で既存サービスの引継ぎ内容を確認します。
+
 リポジトリ直下に以下が必要です。サーバーフォルダだけをコピーしないでください。
 
 ```text
@@ -52,6 +56,25 @@ test2/
 カメラ→Piの鍵・SD設定は [CAMERA_SFTP.md](../system%20v2.0/KD_pi_server/CAMERA_SFTP.md) を参照します。
 既存本番のディレクトリ移行は各フォルダの `PRODUCTION_MIGRATION.md` を先に読み、
 旧データと復旧用コードを保管してください。コード移動のためにDB内の絶対パスは書き換えません。
+
+### sparse-checkoutで共有ファイルが不足した場合
+
+ノード別にsparse-checkoutしている場合、`git pull` が `Already up to date` でも共有ファイルが作業ツリーにない場合があります。クラウド・エッジそれぞれのチェックアウト内で次を確認します。
+
+```bash
+REPO=$(git rev-parse --show-toplevel)
+cd "$REPO"
+ls -l deploy/setup_sftp_inbox.sh deploy/migrate_production.py \
+  transfer_receiver.py transfer_protocol.py pipeline_common.py file_transfer.py
+```
+
+不足時は `git sparse-checkout list` と `git status --short` を確認します。cone方式では `git sparse-checkout add deploy`（ルートのファイルは対象）、パターン方式では下記のように既存の取得対象に追加します。各機器の `system v2.0` 配下の担当フォルダも取得対象に含めます。ローカル変更があるファイルは差分を確認してから更新します。
+
+```bash
+# パターン方式のみ。リポジトリ直下で実行
+git sparse-checkout add '/deploy/' '/transfer_receiver.py' '/transfer_protocol.py' \
+  '/pipeline_common.py' '/file_transfer.py'
+```
 
 ## クラウドのSSH受信先
 
@@ -108,10 +131,11 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
 
 ```bash
 # エッジ上。ホスト名はSFTP_HOSTと同じにする
-ssh-keyscan -p 22 -t ed25519 cloud.example.com > /tmp/cloud-host-key.candidate
-ssh-keygen -lf /tmp/cloud-host-key.candidate -E sha256
+read -r -p '接続先クラウドの実ホスト名またはIP: ' cloud_host
+candidate=$(mktemp)
+ssh-keyscan -p 22 -t ed25519 "$cloud_host" > "$candidate" && ssh-keygen -lf "$candidate" -E sha256
 # 指紋がクラウド側と一致したことを確認してから実行
-install -m 0600 /tmp/cloud-host-key.candidate ~/.ssh/cloud_known_hosts
+test -s "$candidate" && install -m 0600 "$candidate" ~/.ssh/cloud_known_hosts
 ```
 
 送信処理は指定されたknown_hostsだけを使用し、未登録・不一致の鍵を拒否します。
@@ -124,13 +148,17 @@ importerサービスを各エッジに割り当てます。`setup_sftp_inbox.sh 
 
 ## クラウドAPIとimporter
 
+まず対象機器で `systemctl list-unit-files 'wild-animal*'` を確認し、実際のAPI名を使って `systemctl show サービス名 -p User -p WorkingDirectory -p ExecStart --no-pager` を実行します。テストクラウドではAPIが `wild-animal-server-local`、Pythonは新配置の `venv/bin/python` でした。旧配置からの移行では旧保存先の設定を引き継ぐため、実機ごとに確認します。
+
+受信設定のひな形はクラウドが `.env.transfer.example`、エッジが `.env.sftp-inbox.example` です。各機器で `.env.transfer` をUTF-8で保存し、その機器のAPIと同じ `API_TOKEN` を設定します。`UnicodeDecodeError` が出た場合は元ファイルを保管し、文字コードを確認してUTF-8で保存し直します。
+
 例ではチェックアウト先を `/opt/wild_animals` とします。
 まずクラウドのコードとAPIを更新し、モデルを用意して `/healthz` が正常なことを確認します。
 新規構築の `setup_cloud_services.sh` は現在のチェックアウトのAPIだけを構築し、
 `.env.transfer` がある場合はimporterも登録します。既存本番の移行には `migrate_production.sh` を使います。
 
 ```bash
-REPO='/opt/wild_animals'
+REPO=$(git rev-parse --show-toplevel)
 CLOUD="$REPO/system v2.0/original_server"
 cp -n "$CLOUD/.env.transfer.example" "$CLOUD/.env.transfer"
 chmod 600 "$CLOUD/.env.transfer"
@@ -203,6 +231,18 @@ sudo journalctl -u wild-animal-edge-main.service -n 100 --no-pager
 ```
 
 ## 受入・障害時の確認
+
+テスト環境の対象はテストクラウドとテストエッジです。本番はクラウド → エッジ → カメラ1台の順に切り替え、以下の受領・再送を確認してから残りのカメラへ展開します。satosは本番クラウドの `status.json` の `kinds` に `image`・`video`・`telemetry` が揃ってから追加します。既存のGmail設定・処理状態・保存先を保全し、サービスを再起動する `setup_satos_services.sh` は保守時間に実行します。対象メール1件でJPEG・元動画・状態情報の受領まで確認してください。
+
+**設定時のエラーと確認先**
+
+| 表示・症状 | 対象機器で確認すること |
+| --- | --- |
+| `../../deploy/setup_sftp_inbox.sh: No such file`、`Missing file: .../transfer_receiver.py` | 上記のsparse-checkoutと共有ファイルを確認 |
+| `Set up the local API service first` | 稼働中のAPI名を `--api-service` に指定。テストクラウドでは `--api-service wild-animal-server-local --service wild-animal-cloud-sftp-inbox-local` を使用 |
+| 指定したPythonや設定ファイルが見つからない | 実在するvenvディレクトリを `--venv`、UTF-8の受信設定の絶対パスを `--env-file` に指定。空白を含むパスは引用符で囲む |
+| `/healthz` は正常だが受信unitや `status.json` がない | 同じ機器で `TRANSFER_ROOT` 配下の `incoming`・`receipts` とAPI実行ユーザーの権限を確認し、未登録ならその機器の `setup_sftp_inbox.sh` を実行。登録時の `--service` 名でログを確認 |
+| カメラが `SSH public-key authentication failed` | エッジ上で `camera-upload` に適用される公開鍵の参照先を確認。[カメラ受信のSSH設定と指紋の照合](../system%20v2.0/KD_pi_server/CAMERA_SFTP.md) |
 
 1. クラウド、次にPiの順でAPIとimporterを起動し、`/healthz` と各inboxの `status.json` を確認します。
 2. カメラから画像を送信し、Piの受領・推論・送信待ちジョブ、クラウドの画像・推論ジョブを確認します。

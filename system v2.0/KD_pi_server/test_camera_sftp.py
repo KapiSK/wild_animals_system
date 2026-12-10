@@ -93,6 +93,110 @@ class CameraSftpTest(unittest.TestCase):
         self.inbox.scan(self.client)
         self.assertEqual(json.loads((self.inbox.root / 'status.json').read_text())['status'], 'ok')
 
+    def test_shared_ftp_manifest_receipts_and_account_isolation(self):
+        from ftplib import FTP, error_perm
+        from io import BytesIO
+        import threading
+        from camera_ftp import make_server
+
+        self.inbox.scan(self.client)
+        server = make_server(('127.0.0.1', 0), {'camera': 'shared', 'vendor': 'one'},
+                             Path(self.temp.name) / 'homes', None, None, 'camera', self.inbox.root)
+        stop = threading.Event()
+        def run():
+            while not stop.is_set():
+                server.serve_forever(timeout=0.05, blocking=False, handle_exit=False)
+        thread = threading.Thread(target=run)
+        thread.start()
+        try:
+            with FTP() as ftp:
+                ftp.connect('127.0.0.1', server.socket.getsockname()[1], timeout=5)
+                ftp.login('camera', 'shared')
+                status = BytesIO()
+                ftp.retrbinary('RETR status.json', status.write)
+                self.assertEqual(json.loads(status.getvalue())['role'], 'edge')
+                with self.assertRaises(error_perm):
+                    ftp.storbinary('STOR status.json', BytesIO(b'{}'))
+                for n, camera in enumerate(('AABBCCDDEEFF', '112233445566'), 1):
+                    data = (ROOT / 'KD_pi_server/test.jpg').read_bytes()
+                    digest = hashlib.sha256(data).hexdigest()
+                    cycle = camera + '-00000001'
+                    manifest = dict(version=1, kind='image', filename=cycle+'-1d.jpg',
+                                    cycle_id=cycle, image_index=1, size=len(data), sha256=digest)
+                    token = f'{n:032x}'
+                    base = 'incoming/' + token
+                    for part, final, body in [('data', 'data', data), ('json', 'ready', json.dumps(manifest).encode())]:
+                        ftp.storbinary(f'STOR {base}.{part}.part', BytesIO(body))
+                        ftp.rename(f'{base}.{part}.part', f'{base}.{final}')
+                    self.inbox.scan(self.client)
+                    receipt = BytesIO()
+                    ftp.retrbinary(f'RETR receipts/{token}.json', receipt.write)
+                    self.assertEqual(json.loads(receipt.getvalue())['receipt_id'], cycle + ':1')
+            with FTP() as ftp:
+                ftp.connect('127.0.0.1', server.socket.getsockname()[1], timeout=5)
+                ftp.login('vendor', 'one')
+                with self.assertRaises(error_perm):
+                    ftp.retrbinary('RETR status.json', BytesIO().write)
+        finally:
+            stop.set()
+            thread.join()
+            server.close_all()
+
+    def test_vendor_ftp_concurrent_bursts_and_retries(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from ftplib import FTP, error_temp
+        from io import BytesIO
+        import re
+        import threading
+        from camera_ftp import make_server, deliver
+
+        data = (ROOT / 'KD_pi_server/test.jpg').read_bytes()
+        pattern = re.compile(r'/(?P<cycle>event\d+)_(?P<index>[123])\.jpg')
+        def submit(upload, camera):
+            selected_pattern = None if camera == 'other' else pattern
+            deliver(upload, camera, selected_pattern, 'http://edge', 'test-token')
+
+        server = make_server(('127.0.0.1', 0), {'north': 'one', 'south': 'two', 'other': 'three'},
+                             self.inbox.root, None, submit)
+        port = server.socket.getsockname()[1]
+        stop = threading.Event()
+        def run():
+            while not stop.is_set():
+                server.serve_forever(timeout=0.05, blocking=False, handle_exit=False)
+        thread = threading.Thread(target=run)
+        thread.start()
+        def burst(camera, password):
+            with FTP() as ftp:
+                ftp.connect('127.0.0.1', port, timeout=10)
+                ftp.login(camera, password)
+                with self.assertRaises(error_temp):
+                    ftp.storbinary('STOR event123_1.jpg', BytesIO(data[:-8]))
+                for index in (3, 1, 2, 1):
+                    self.assertTrue(ftp.storbinary(f'STOR event123_{index}.jpg',
+                                                   BytesIO(data)).startswith('226'))
+        try:
+            with patch('camera_ftp.httpx.post',
+                       side_effect=lambda url, trust_env, **kw: self.client.post(url, **kw)):
+                with ThreadPoolExecutor(2) as pool:
+                    list(pool.map(burst, ('north', 'south'), ('one', 'two')))
+                with FTP() as ftp:
+                    ftp.connect('127.0.0.1', port, timeout=10)
+                    ftp.login('other', 'three')
+                    with patch('camera_ftp.httpx.post', side_effect=httpx.ConnectError('offline')):
+                        with self.assertRaises(error_temp):
+                            ftp.storbinary('STOR photo.jpeg', BytesIO(data))
+                    for _ in range(2):
+                        ftp.storbinary('STOR photo.jpeg', BytesIO(data))
+        finally:
+            stop.set()
+            thread.join()
+            server.close_all()
+        with self.edge.store.connect() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM jobs').fetchone()[0], 7)
+            cycles = db.execute('SELECT cycle, count(*) FROM images GROUP BY cycle').fetchall()
+            self.assertEqual(sorted((cycle.split('-')[0], count) for cycle, count in cycles),
+                             [('ftp_north', 3), ('ftp_other', 1), ('ftp_south', 3)])
+
     def test_edge_forward_only_marks_sent_after_sftp_receipt(self):
         ready, _ = self.stage()
         self.inbox.process(ready, self.client)

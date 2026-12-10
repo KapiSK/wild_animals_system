@@ -13,7 +13,7 @@
 // Preserve explicitly configured older firmware settings.
 #define CAMERA_TRANSFER_MODE CAMERA_USE_FTP
 #else
-#define CAMERA_TRANSFER_MODE CAMERA_TRANSPORT_SFTP
+#define CAMERA_TRANSFER_MODE CAMERA_TRANSPORT_FTP
 #endif
 #endif
 #if CAMERA_TRANSFER_MODE < 0 || CAMERA_TRANSFER_MODE > 2
@@ -26,13 +26,13 @@
 #define CAMERA_SFTP_USER "camera-upload"
 #endif
 #ifndef CAMERA_SFTP_HOST_FINGERPRINT
-#define CAMERA_SFTP_HOST_FINGERPRINT "" // SHA256:... of the Pi ED25519 host key.
+#define CAMERA_SFTP_HOST_FINGERPRINT "SHA256:fQlXIyT7FawnZd6Q5m3Hhw3IJCxaO/oqK2w7PQOYlmU" // SHA256:... of the Pi ED25519 host key.
 #endif
 #ifndef CAMERA_SFTP_KEY_PATH
 #define CAMERA_SFTP_KEY_PATH "/ssh/camera_ed25519"
 #endif
 #ifndef CAMERA_SFTP_KEY_PASSPHRASE
-#define CAMERA_SFTP_KEY_PASSPHRASE ""
+#define CAMERA_SFTP_KEY_PASSPHRASE "wakaW1sat0"
 #endif
 #ifndef CAMERA_SFTP_REMOTE_ROOT
 #define CAMERA_SFTP_REMOTE_ROOT "/transfer"
@@ -44,5 +44,5 @@
 #define CAMERA_FTP_USER "camera"
 #endif
 #ifndef CAMERA_FTP_PASSWORD
-#define CAMERA_FTP_PASSWORD "" // Must match the Pi receiver's FTP_PASSWORD.
+#define CAMERA_FTP_PASSWORD "" // Set in transfer_secrets.h; match the shared account in FTP_ACCOUNTS.
 #endif

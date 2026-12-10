@@ -29,6 +29,8 @@ WorkingDirectoryと `WILD_ANIMAL_STATE_DIR` を旧ディレクトリに固定し
 
 ## 1. 配置前の準備
 
+Git更新前の旧ファイル退避には[旧アプリ退避手順](../../deploy/OLD_APP_BACKUP.md)の `edge` を使用できます。
+
 1. 保守時間にカメラ送信を止め、未送信画像がカメラ側に保持されることを確認します。
    SFTPの新規アップロードも止めてください。スクリプトはsshdやカメラの電源を操作しません。
 2. `sudo systemctl cat wild-animal-edge-main.service` と、使用中なら

@@ -20,6 +20,7 @@ __pycache__/
 transfer_secrets.h
 camera_ed25519
 .env.transfer
+.env.camera-ftp
 .build/
 
 /original_server.zip

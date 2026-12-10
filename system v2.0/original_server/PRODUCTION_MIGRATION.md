@@ -29,6 +29,8 @@ DB・分類ジョブには画像の絶対パスが入るため、コード移動
 
 ## 1. 本番を更新する前の準備
 
+Git更新前の旧ファイル退避には[旧アプリ退避手順](../../deploy/OLD_APP_BACKUP.md)の `cloud` を使用できます。
+
 1. 保守時間を設け、エッジ・統合サーバーからの送信と、管理画面の設定変更・一括分類を一時停止します。
    停止中の未送信データが送信元に保持されることを確認してください。
 2. `sudo systemctl cat wild-animal-server-main.service` で実際の User、WorkingDirectory、ExecStart、

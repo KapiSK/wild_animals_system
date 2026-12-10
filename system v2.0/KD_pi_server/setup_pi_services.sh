@@ -16,7 +16,7 @@ RUN_GROUP=$(id -gn "$RUN_USER")
 SERVICE_NAME=wild-animal-edge-main
 INBOX_NAME=wild-animal-edge-sftp-inbox
 
-for required in "$BASE_DIR/main.py" "$BASE_DIR/requirements.txt" "$BASE_DIR/constraints-pi-cpu.txt" "$REPO_DIR/pipeline_common.py" "$REPO_DIR/transfer_receiver.py" "$REPO_DIR/transfer_protocol.py" "$REPO_DIR/file_transfer.py"; do
+for required in "$BASE_DIR/main.py" "$BASE_DIR/requirements.txt" "$BASE_DIR/constraints-pi-cpu.txt" "$REPO_DIR/pipeline_common.py" "$REPO_DIR/transfer_receiver.py"; do
     if [ ! -f "$required" ]; then
         echo "Missing required file: $required" >&2
         exit 1

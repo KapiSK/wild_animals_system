@@ -1,5 +1,7 @@
 # Edge Server
 
+本番カメラ→PiはFTPです。自作機は共通ユーザー、既製品は1台1ユーザーで設定します。[カメラのFTP受信手順](CAMERA_FTP.md)
+
 既存本番環境を旧ディレクトリから引き継ぐ場合は、[本番移行手順](PRODUCTION_MIGRATION.md) と `migrate_production.sh` を使用してください。
 
 カメラ→Pi→クラウドをSFTPで接続する設定は [SFTP運用手順](../../deploy/SFTP_DEPLOYMENT.md) を参照してください。エッジの画像と稼働通知をクラウドへ送り、保存完了通知を確認します。satosの導入手順も同資料から参照できます。

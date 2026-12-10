@@ -1,5 +1,7 @@
 # KD_edge_cam → KD_pi_server のSFTP連携
 
+本番では自作カメラと既製品カメラの両方に [カメラのFTP受信手順](CAMERA_FTP.md) を使います。この資料は自作機でSFTPを選択する場合の設定です。
+
 使用基板は **XIAO ESP32S3 Plus**（ユーザー確認済み）。
 OV5640を直接配線し、撮影・SD保存はユーザー環境で動作確認済み。SFTP連携の実機確認は別途行う。
 この手順の対象ソフトウェアはSFTP対応の `KD_edge_cam/esp/camera`。
@@ -23,11 +25,18 @@ Piからクラウドへの画像・稼働通知もSFTPに対応しています�
 
 ## 1. PiのAPI
 
-この例ではチェックアウト先を `/opt/wild_animals`、APIと受信処理の実行ユーザーを `wildcam` とする。実際のパス・既存ユーザーに読み替える。
-`KD_pi_server` だけではなく、直上の `pipeline_common.py` と `transfer_receiver.py` も配置する。
+既にAPIが稼働しているエッジでは、次のコマンドで実行ユーザー・Python・保存先を確認する。以下の新規構築例の `wildcam` は、この `User` に読み替える。
 
 ```bash
-cd /opt/wild_animals/KD_pi_server
+systemctl show wild-animal-edge-main -p User -p WorkingDirectory -p ExecStart --no-pager
+curl --fail http://127.0.0.1:8000/healthz
+```
+
+稼働中なら次のvenv作成・手動起動を飛ばして「2. SSHと保存先」へ進む。新規構築する場合はリポジトリ内で次を実行する。必要な共有ファイルは共通の[SFTP導入手順](../../deploy/SFTP_DEPLOYMENT.md)を参照。
+
+```bash
+REPO=$(git rev-parse --show-toplevel)
+cd "$REPO/system v2.0/KD_pi_server"
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
 ```
@@ -51,7 +60,7 @@ curl --fail http://127.0.0.1:8000/healthz
 ```
 
 `LOCAL_MODE=True` ではクラウド送信を保留するため、送信対象画像のキューは保持される。
-既存 `setup_pi_services.sh` は旧ディレクトリと旧環境変数を参照するため、この配置にはそのまま使用しない。
+旧ディレクトリで稼働中の本番サービスを引き継ぐ場合は[エッジの移行手順](PRODUCTION_MIGRATION.md)を使う。
 
 ## 2. SSHと保存先
 
@@ -76,7 +85,7 @@ sudo install -d -o root -g root -m 0755 /etc/ssh/authorized_keys
 ```
 
 カメラ用のED25519鍵を作成し、秘密鍵をSDカードの `/ssh/camera_ed25519` に配置する。
-公開鍵だけをPiの `/etc/ssh/authorized_keys/camera-upload` へ配置する（root所有、0644）。
+対応する公開鍵をPiの `/etc/ssh/authorized_keys/camera-upload` へ1行で登録する（root所有、0644）。カメラを追加するときは、新しい公開鍵を別の行に追記して既存の鍵を保持する。
 
 `/etc/ssh/sshd_config.d/camera-upload.conf` の設定例：
 
@@ -94,12 +103,21 @@ Match all
 ```
 
 ```bash
-sudo sshd -t
-sudo systemctl reload ssh
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
+sudo /usr/sbin/sshd -t
+sudo /usr/sbin/sshd -T -C user=camera-upload |
+  grep -E '^(authorizedkeysfile|pubkeyauthentication|chrootdirectory|forcecommand) '
 ```
 
-最後のコマンドで得たSHA256指紋を、カメラ設定に転記する。
+テスト時は公開鍵ファイルが存在していても、専用のSSH設定がなく、カメラに `SSH public-key authentication failed` と出た。`authorizedkeysfile` に `/etc/ssh/authorized_keys/%u`、`pubkeyauthentication yes`、上記のchrootとinternal-sftpが表示されることを確認する。違う場合は `sshd_config` の `Include` と既存の `Match` を確認する。
+
+設定が一致したら、現在の管理用SSH端末を開いたまま `sudo /usr/sbin/sshd -t && sudo systemctl reload ssh` を実行し、別端末から管理ユーザーでログインできることを確認する。
+
+| Pi上で確認する指紋 | 照合先 |
+| --- | --- |
+| `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256` | 接続先Piの指紋。出力の `SHA256:...` をカメラの `CAMERA_SFTP_HOST_FINGERPRINT` に設定する |
+| `sudo ssh-keygen -lf /etc/ssh/authorized_keys/camera-upload -E sha256` | 登録したカメラの指紋。SDの秘密鍵と対になる `camera_ed25519.pub` の指紋が一覧にあることを確認する |
+
+この2行は別の鍵を示すため、指紋は異なる。認証失敗が続く場合はPiで `sudo journalctl -u ssh -f` を開いてカメラを再接続する。`[preauth]` は認証前の切断を示すため、その直前のログも見る。
 
 ## 3. 受信プロセス
 
@@ -107,7 +125,7 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
 `TRANSFER_ROOT` はPi上の実パス、カメラの `CAMERA_SFTP_REMOTE_ROOT` はchroot内の `/transfer` なので混同しない。
 
 ```bash
-cd /opt/wild_animals
+cd "$(git rev-parse --show-toplevel)"
 "system v2.0/KD_pi_server/venv/bin/python" transfer_receiver.py --transport sftp --role edge --env-file "system v2.0/KD_pi_server/.env.transfer"
 ```
 
@@ -131,13 +149,15 @@ APIも別プロセスとして起動しておく。APIを先に起動すると�
 ```
 
 `camera.ino` の `net::WIFI_SSID` / `WIFI_PASS` を現地ネットワークに合わせる。
-`net::PI_MDNS_HOST` はPiのホスト名（`.local` を除く、既定 `raspberrypi`）に合わせる。
+`net::PI_MDNS_HOST` は接続先Piのホスト名（`.local` を除く、現在のコードは `edge`）に合わせる。テスト機と本番機が同じLANにいる場合は別名にする。
 ESP32コア3.2.0、ArduinoJson 7.0.4、LibSSH-ESP32 5.9.0でSFTP版のコンパイル・リンクを確認済み。
-Arduino IDEでの準備と検証条件は [BUILD.md](../KD_edge_cam/BUILD.md) を参照。SFTP通信の実機動作は未検証。
+Arduino IDEでの準備と検証条件は [BUILD.md](../KD_edge_cam/BUILD.md) を参照。本番機での受入は次の手順で確認する。
 
 ## 5. 確認
 
 - シリアルログの `[SFTP] Connection/auth OK` と `Receipt OK` を確認する。
+- 蓄積済みSDから更新する場合はカード全体のコピーで試す。初回起動は `/archive` と `/logs/uploaded_cids.txt` を照合して未送信分を登録するため時間がかかる。`[UPLOAD] Imported ... pending archives` が移行時のログ。移行中の電源断は次回起動で再試行する。
+- 通常起動は撮影前にサイクルIDをSDのキューへ登録し、接続前の `[UPLOAD] Queue` に候補数（最大3）、取り出し時間、空きヒープを表示する。複数回起動して古い未送信分も受領されることを確認する。バックアップには `/logs/pending_ready`、`pending_next`、`pending_v1` を一緒に含める。空き容量不足時の削除処理では引き続きアーカイブを照合する。
 - `http://<PiのIP>:8000/gallery` で受信画像を確認する。
 - 通信断からの復帰後に再送されること、同じサイクルの再送で推論ジョブが重複しないことを確認する。
 - 画像保存後にDONEが上がり、PICが電源を切るところまで確認する。

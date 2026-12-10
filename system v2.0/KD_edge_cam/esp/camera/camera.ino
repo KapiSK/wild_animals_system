@@ -9,7 +9,7 @@
  * 5. Piの保存完了通知を照合して送信済みと記録する。推論完了は待たない。
  * 6. ログ保存とSD終了処理後、DONEをHIGHにしてPICによる電源遮断を待つ。
  *
- * 転送方式はtransfer_config.hで選択（既定SFTP、FTP/HTTPも実装）。
+ * 転送方式はtransfer_config.hで選択（既定FTP、SFTP/HTTPも実装）。
  * SFTPの鍵・ホスト鍵指紋はtransfer_secrets.hとSDカードに設定する。
  * 画像が3枚未満でも、1枚以上とログがあれば転送対象になる。
  * SD空き容量不足時は送信済みの過去サイクルのみ削除し、未送信分を保持する。
@@ -38,7 +38,11 @@
 #include <cstdarg>   // For variadic functions (LOG_PRINTF)
 #include <esp_mac.h> // For MAC address
 #include <esp_system.h>
-#include <list>   // C++ STL list for managing cycle IDs
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <cerrno>
+#include <climits>
 #include <string> // C++ STL string for sorting
 #include <sys/time.h>
 #include <time.h> // For timestamping logs
@@ -136,10 +140,11 @@ bool g_sdReady = false; // Flag indicating if SD card is mounted successfully
 bool g_piHostResolved =
     false; // Flag indicating if Pi server IP was found via mDNS
 
-std::list<String> g_uploadedCidList; // In-memory list of cycle IDs already
-                                     // uploaded successfully
-const char *UPLOADED_LIST_PATH =
-    "/logs/uploaded_cids.txt"; // Path to store the uploaded list persistently
+constexpr char HISTORY[] = "/sd/logs/uploaded_cids.txt";
+constexpr char BACKUP[] = "/sd/logs/uploaded_cids.bak";
+constexpr char TEMP_HISTORY[] = "/sd/logs/uploaded_cids.tmp";
+constexpr int MAX_UPLOADS_LIMIT = 3;
+
 uint32_t g_currentSeqNum =
     0; // Sequence number of the current cycle (from /seq.txt)
 
@@ -573,73 +578,43 @@ static bool shootAndSave(uint8_t captureIndex, uint8_t saveIndex, bool night) {
 // Pi Server Interaction (Upload Logic)
 // =======================================================
 
-/**
- * @brief Loads the list of successfully uploaded cycle IDs from the SD card
- * file.
- */
-static void loadUploadedList() {
-  g_uploadedCidList.clear(); // Clear the in-memory list first
-  File file = SD.open(UPLOADED_LIST_PATH, FILE_READ);
-  if (!file) {
-    LOG_PRINTLN(
-        "[UPLOAD] Uploaded list file not found. Assuming none uploaded.");
-    // Attempt to create the directory if it doesn't exist
-    elog::ensure(); // Ensure /logs exists
-    return;
-  }
-  while (file.available()) {
-    String cid = file.readStringUntil('\n');
-    cid.trim(); // Remove leading/trailing whitespace/newlines
-    if (cid.length() > 0) {
-      g_uploadedCidList.push_back(cid); // Add to in-memory list
-    }
-  }
-  file.close();
-  LOG_PRINTF("[UPLOAD] Loaded %d previously uploaded CIDs from list.\n",
-             g_uploadedCidList.size());
+static bool recoverHistory() {
+  if (!SD.exists("/logs/uploaded_cids.bak")) return true;
+  if (SD.exists("/logs/uploaded_cids.txt")) return remove(BACKUP) == 0;
+  return rename(BACKUP, HISTORY) == 0;
 }
 
-/**
- * @brief Checks if a given cycle ID is present in the in-memory uploaded list.
- * @param cid The cycle ID String to check.
- * @return True if the ID exists in the list, False otherwise.
- */
-static bool isCidUploaded(const String &cid) {
-  // Iterate through the list to find a match
-  for (const String &uploadedCid : g_uploadedCidList) {
-    if (uploadedCid == cid) {
-      return true;
-    }
+static bool markAsUploaded(const String &cid) {
+  FILE *file = fopen(HISTORY, "a+");
+  if (!file) return false;
+  // A torn previous record must never become a valid receipt on the next append.
+  bool ok = fseek(file, 0, SEEK_END) == 0;
+  long length = ok ? ftell(file) : -1;
+  ok = length >= 0;
+  if (ok && length > 0) {
+    ok = fseek(file, -1, SEEK_END) == 0;
+    int last = ok ? fgetc(file) : EOF;
+    ok = last != EOF && fseek(file, 0, SEEK_END) == 0;
+    if (ok && last != '\n') ok = fputs("#\n", file) >= 0;
   }
-  return false; // Not found
+  if (ok) ok = fprintf(file, "%s\n", cid.c_str()) == int(cid.length() + 1);
+  return fclose(file) == 0 && ok;
 }
 
-/**
- * @brief Marks a cycle ID as successfully uploaded by adding it to the list
- * (memory and file).
- * @param cid The cycle ID String to mark.
- */
-static void markAsUploaded(const String &cid) {
-  if (isCidUploaded(cid)) {
-    return; // Already marked, do nothing
+// Read only complete records. Never interpret part of an overlong line as a CID.
+static bool nextHistoryId(FILE *file, char (&id)[258]) {
+  while (fgets(id, sizeof(id), file)) {
+    size_t n = strlen(id);
+    if (n && id[n-1] == '\n') {
+      id[--n] = 0;
+      if (n && id[n-1] == '\r') id[--n] = 0;
+      if (n) return true;
+    } else {
+      int c;
+      do { c = fgetc(file); } while (c != EOF && c != '\n');
+    }
   }
-
-  // Append the new CID to the file on the SD card
-  File file = SD.open(UPLOADED_LIST_PATH, FILE_APPEND);
-  if (!file) {
-    LOG_PRINTLN("[ERR] Failed to open upload list file for appending!");
-    // メモリ側にも登録せず、次回の再送対象として残す。
-    return;
-  }
-  size_t written = file.println(cid);
-  file.flush();
-  file.close();
-  if (written != cid.length() + 2) {
-    LOG_PRINTLN("[ERR] Upload history write failed; will retry next boot.");
-    return;
-  }
-  g_uploadedCidList.push_back(cid);
-  LOG_PRINTF("[UPLOAD] Marked cycle %s as uploaded.\n", cid.c_str());
+  return false;
 }
 
 /**
@@ -938,87 +913,157 @@ static bool uploadFile(const String &url, const String &path, const char *ctype,
  * @return The sequence number as a long, or -1 if parsing fails.
  */
 long getSeqNumFromCid(const String &cid) {
-  int dashPos = cid.lastIndexOf('-');
-  // Check if dash exists and is not the last character
-  if (dashPos == -1 || dashPos + 1 >= cid.length()) {
-    return -1;
+  const char *dash = strrchr(cid.c_str(), '-');
+  if (!dash || !dash[1]) return -1;
+  long value = 0;
+  for (const char *p = dash + 1; *p; ++p) {
+    if (*p < '0' || *p > '9') return -1;
+    int digit = *p - '0';
+    if (value > (LONG_MAX - digit) / 10) return -1;
+    value = value * 10 + digit;
   }
-  // Extract the substring after the dash
-  String seqStr = cid.substring(dashPos + 1);
-  // Convert to long using C++ std::stol for better error handling
-  try {
-    // Need to convert Arduino String to std::string first
-    std::string s = seqStr.c_str();
-    return std::stol(s);
-  } catch (const std::invalid_argument &ia) {
-    LOG_PRINTF("[ERR] Invalid sequence number string: %s\n", seqStr.c_str());
-    return -1;
-  } catch (const std::out_of_range &oor) {
-    LOG_PRINTLN("[ERR] Sequence number out of range.");
-    return -1;
-  }
+  return value;
 }
 
-// --- Archive Cleanup Helpers ---
-/** @brief Comparator struct for sorting cycle ID strings numerically by
- * sequence number. */
-struct CidComparator {
-  bool operator()(const String &a, const String &b) const {
-    long seqA = getSeqNumFromCid(a);
-    long seqB = getSeqNumFromCid(b);
-    // If sequence numbers are valid, compare them
-    if (seqA != -1 && seqB != -1) {
-      return seqA < seqB; // Sort ascending by sequence number
-    }
-    // Fallback to string comparison if parsing fails for either ID
-    return a < b;
-  }
-};
-/** @brief Lists directories inside a given path, sorted by cycle ID sequence
- * number. */
-static std::list<String> listCycleDirs(const char *dirPath) {
-  std::list<String> dirs;
-  File root = SD.open(dirPath);
-  if (!root) {
-    LOG_PRINTF("[ERR] Cannot open directory: %s\n", dirPath);
-    return dirs;
-  }
-  if (!root.isDirectory()) {
-    LOG_PRINTF("[ERR] Not a directory: %s\n", dirPath);
-    root.close();
-    return dirs;
-  }
+static bool beforeCid(const String &a, const String &b) {
+  long left = getSeqNumFromCid(a), right = getSeqNumFromCid(b);
+  return left == right ? a < b : left < right;
+}
 
-  File file;
-  while (file = root.openNextFile()) {
-    if (file.isDirectory()) {
-      String dirName = file.name();
-      // Extract just the directory name from full path if needed
-      int lastSlash = dirName.lastIndexOf('/');
-      if (lastSlash != -1)
-        dirName = dirName.substring(lastSlash + 1);
-      // Add to list only if it looks like a valid Cycle ID
-      if (getSeqNumFromCid(dirName) != -1) {
-        dirs.push_back(dirName);
-      } else {
-        LOG_PRINTF("[WARN] listCycleDirs: Skipping non-CID directory: %s\n",
-                   dirName.c_str());
+// New captures and failed attempts wait in NEXT while READY is drained.
+constexpr char READY[] = "/sd/logs/pending_ready";
+constexpr char NEXT[] = "/sd/logs/pending_next";
+constexpr char QUEUE_INITIALIZED[] = "/sd/logs/pending_v1";
+
+static bool ensureQueueDir(const char *path) {
+  if (mkdir(path, 0777) == 0) return true;
+  struct stat info;
+  return errno == EEXIST && stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+}
+
+static String queuePath(const char *dir, const String &cid) {
+  return String(dir) + "/" + cid;
+}
+
+// An empty file is the entire record, so importing the same ID is idempotent.
+static bool createMarker(const char *path) {
+  FILE *file = fopen(path, "a");
+  return file && fclose(file) == 0;
+}
+
+// Match a fixed-size batch against the existing SD history with buffered reads.
+static bool matchHistory(const String batch[], bool uploaded[], int count) {
+  FILE *history = fopen(HISTORY, "r");
+  if (!history) return errno == ENOENT;
+  char id[258];
+  while (nextHistoryId(history, id)) {
+    auto it = std::lower_bound(batch, batch + count, id,
+        [](const String &cid, const char *key) { return strcmp(cid.c_str(), key) < 0; });
+    if (it != batch + count && *it == id) uploaded[it - batch] = true;
+  }
+  bool ok = !ferror(history);
+  fclose(history);
+  return ok;
+}
+
+// SD.begin() mounts at /sd. readdir enumerates names without opening each
+// subdirectory. Retain only three sorted candidates across all batches.
+static bool scanArchive(bool importing, const String &cursor, String selected[], int &count) {
+  count = 0;
+  DIR *dir = opendir("/sd/archive");
+  if (!dir) return importing && errno == ENOENT;
+  bool ok = true, end = false;
+  while (ok && !end) {
+    String batch[48];
+    bool uploaded[48] = {};
+    int n = 0;
+    while (n < 48) {
+      errno = 0;
+      dirent *entry = readdir(dir);
+      if (!entry) { end = true; ok = errno == 0; break; }
+      if (entry->d_type != DT_DIR) continue;
+      String cid(entry->d_name);
+      if (getSeqNumFromCid(cid) < 0 || (!importing && cid == g_cycleId)) continue;
+      batch[n++] = cid;
+    }
+    if (!ok || !n) continue;
+    std::sort(batch, batch + n);
+    ok = matchHistory(batch, uploaded, n);
+    if (!ok) break;
+    for (int i = 0; i < n; ++i) {
+      if (importing) {
+        if (uploaded[i]) continue;
+        const char *bucket = cursor.length() && !beforeCid(cursor, batch[i]) ? NEXT : READY;
+        ok = createMarker(queuePath(bucket, batch[i]).c_str());
+        if (!ok) break;
+        ++count;
+        continue;
       }
+      if (!uploaded[i]) continue;
+      // A reset after recording receipts can leave the cycle queued for replay.
+      struct stat info;
+      if (stat(queuePath(READY, batch[i]).c_str(), &info) == 0 || errno != ENOENT) continue;
+      if (stat(queuePath(NEXT, batch[i]).c_str(), &info) == 0 || errno != ENOENT) continue;
+      int pos = 0;
+      while (pos < count && !beforeCid(batch[i], selected[pos])) ++pos;
+      if (pos == MAX_UPLOADS_LIMIT) continue;
+      if (count < MAX_UPLOADS_LIMIT) ++count;
+      for (int j = count - 1; j > pos; --j) selected[j] = selected[j-1];
+      selected[pos] = batch[i];
     }
-    file.close(); // Important: close file handle
   }
-  root.close();               // Close directory handle
-  dirs.sort(CidComparator()); // Sort the list using the custom comparator
-  return dirs;
+  closedir(dir);
+  return ok;
 }
 
-/**
- * @brief
- * サイクル連番順の一覧を、SDに保存した巡回位置の次から走査する。
- * 年齢にかかわらず未送信分を対象に、最大3サイクル・転送予算60秒で試行する。
- * 画像1枚以上とログが必要。存在する画像とログの受領確認後に送信済みとする。
- */
+static bool prepareQueue() {
+  if (!ensureQueueDir(READY) || !ensureQueueDir(NEXT)) return false;
+  struct stat info;
+  if (stat(QUEUE_INITIALIZED, &info) == 0) return S_ISREG(info.st_mode);
+  if (errno != ENOENT) return false;
+  String cursor;
+  File oldCursor = SD.open("/logs/retry_cursor.txt", FILE_READ);
+  if (oldCursor) { cursor = oldCursor.readStringUntil('\n'); cursor.trim(); oldCursor.close(); }
+  int imported = 0;
+  if (!scanArchive(true, cursor, nullptr, imported)) return false;
+  LOG_PRINTF("[UPLOAD] Imported %d pending archives.\n", imported);
+  return createMarker(QUEUE_INITIALIZED);
+}
+
+static bool peekReady(String ids[], int &count) {
+  DIR *dir = opendir(READY);
+  if (!dir) return false;
+  count = 0;
+  bool ok = true;
+  while (count < MAX_UPLOADS_LIMIT) {
+    errno = 0;
+    dirent *entry = readdir(dir);
+    if (!entry) { ok = errno == 0; break; }
+    if (entry->d_type == DT_REG) ids[count++] = entry->d_name;
+  }
+  closedir(dir);
+  return ok;
+}
+
+static bool queueCandidates(String ids[], int &count) {
+  if (!peekReady(ids, count)) return false;
+  if (count) return true;
+  // Power loss between these operations is safe: prepareQueue recreates
+  // missing directories. Pending entries always remain in READY or NEXT.
+  if (rmdir(READY) || rename(NEXT, READY) || !ensureQueueDir(NEXT)) return false;
+  return peekReady(ids, count);
+}
+
 static void uploadPendingData() {
+  String cycleDirs[MAX_UPLOADS_LIMIT];
+  int count = 0;
+  uint32_t scanStart = millis();
+  if (!queueCandidates(cycleDirs, count)) {
+    LOG_PRINTLN("[ERR] Cannot read pending queue.");
+    return;
+  }
+  LOG_PRINTF("[UPLOAD] Queue: %d candidate(s), %lu ms, free_heap=%u\n",
+             count, (unsigned long)(millis() - scanStart), ESP.getFreeHeap());
   g_tUploadStart = millis(); // Record start of upload
   if (!g_piHostResolved) {
     LOG_PRINTLN("[UPLOAD] Pi host not resolved, skip.");
@@ -1059,27 +1104,26 @@ static void uploadPendingData() {
   if (!piOk) { g_fileTransfer.close(); return; }
   g_uploadBudgetActive = true;
 
-  LOG_PRINTLN("[UPLOAD] Pi server OK. Resuming round-robin scan of all pending archives.");
-  std::list<String> cycleDirs = listCycleDirs("/archive");
-  File cursorFile = SD.open("/logs/retry_cursor.txt", FILE_READ);
-  if (cursorFile && !cycleDirs.empty()) {
-    String cursor = cursorFile.readStringUntil('\n');
-    cursor.trim();
-    long cursorSeq = getSeqNumFromCid(cursor);
-    auto next = cycleDirs.begin();
-    while (next != cycleDirs.end() && getSeqNumFromCid(*next) <= cursorSeq) ++next;
-    if (next != cycleDirs.end()) cycleDirs.splice(cycleDirs.end(), cycleDirs, cycleDirs.begin(), next);
-  }
-  cursorFile.close();
+  LOG_PRINTLN("[UPLOAD] Pi server OK. Processing selected archives.");
   int uploadCount = 0;
-  int attemptedCount = 0;
-  const int MAX_UPLOADS_LIMIT = 3;
-  for (const String &cid : cycleDirs) {
-    if (attemptedCount >= MAX_UPLOADS_LIMIT || millis()-g_tUploadStart >= param::UPLOAD_BUDGET_MS)
-      break;
-    if (isCidUploaded(cid)) continue;
+  for (int i = 0; i < count; ++i) {
+    if (millis()-g_tUploadStart >= param::UPLOAD_BUDGET_MS) break;
+    const String &cid = cycleDirs[i];
     long cycleSeq = getSeqNumFromCid(cid);
-    if (cycleSeq == -1) continue;
+    // Move before sending. A timeout, reset or missing log leaves the entry
+    // available next round without blocking the remaining READY entries.
+    String pending = queuePath(NEXT, cid);
+    if (rename(queuePath(READY, cid).c_str(), pending.c_str())) {
+      LOG_PRINTLN("[ERR] Cannot rotate pending cycle.");
+      break;
+    }
+    // Capture may have lost power after enqueue and before creating its folder.
+    struct stat archiveInfo;
+    if (stat(("/sd/archive/" + cid).c_str(), &archiveInfo) != 0) {
+      if (errno == ENOENT && remove(pending.c_str()) != 0)
+        LOG_PRINTLN("[ERR] Cannot retire empty capture.");
+      continue;
+    }
 
     // C. ファイルが揃っているかチェック
     // Naming: {CID}-{1~3}{n|d}.jpg
@@ -1113,10 +1157,6 @@ static void uploadPendingData() {
       LOG_PRINTF("[UPLOAD] No sendable images/log in cycle: %s\n", cid.c_str());
       continue;
     }
-    attemptedCount++;
-    File nextCursor = SD.open("/logs/retry_cursor.txt", FILE_WRITE);
-    if (nextCursor) { nextCursor.println(cid); nextCursor.close(); }
-
     // --- アップロード実行 ---
     LOG_PRINTF("[UPLOAD] Uploading %s (seq %ld)...\n", cid.c_str(), cycleSeq);
 
@@ -1130,7 +1170,8 @@ static void uploadPendingData() {
     bool okLog = logReady && uploadFile(net::PI_ESPLOG_URL, pLog, "text/plain", cid, 0);
 
     if (ok1 && ok2 && ok3 && okLog) {
-      markAsUploaded(cid);
+      if (!markAsUploaded(cid)) { LOG_PRINTLN("[ERR] Cannot persist upload receipt."); continue; }
+      if (remove(pending.c_str())) { LOG_PRINTLN("[ERR] Cannot retire pending cycle."); continue; }
       uploadCount++; // カウントアップ
       LOG_PRINTF("[UPLOAD] Success! (%d/%d)\n", uploadCount, MAX_UPLOADS_LIMIT);
     } else {
@@ -1138,8 +1179,8 @@ static void uploadPendingData() {
     }
   }
 
-  if (cycleDirs.empty()) {
-    LOG_PRINTLN("[UPLOAD] No cycles found in archive.");
+  if (!count) {
+    LOG_PRINTLN("[UPLOAD] No pending cycles found.");
   }
   g_fileTransfer.close();
   g_uploadBudgetActive = false;
@@ -1285,6 +1326,27 @@ static bool removeDirRecursive(const String &path) {
   }
   return success;
 }
+// Preserve the old history until a complete replacement is closed on SD.
+static bool forgetRemoved(const String removed[], int count) {
+  FILE *src = fopen(HISTORY, "r");
+  if (!src) return false;
+  FILE *dst = fopen(TEMP_HISTORY, "w");
+  if (!dst) { fclose(src); return false; }
+  char id[258];
+  bool ok = true;
+  while (ok && nextHistoryId(src, id)) {
+    bool keep = true;
+    for (int i = 0; i < count; ++i)
+      if (removed[i] == id) keep = false;
+    if (keep) ok = fprintf(dst, "%s\n", id) > 0;
+  }
+  ok = !ferror(src) && ok;
+  fclose(src);
+  if (fclose(dst) || !ok || rename(HISTORY, BACKUP)) return false;
+  if (rename(TEMP_HISTORY, HISTORY)) { recoverHistory(); return false; }
+  return remove(BACKUP) == 0;
+}
+
 /** @brief 空き容量が30MiB未満なら、送信済みの古いサイクルから削除する。
  * 現在のサイクルと未送信サイクルは削除対象から除外する。 */
 static void cleanupOldArchives() {
@@ -1320,69 +1382,22 @@ static void cleanupOldArchives() {
              "cleanup...\n",
              freeMB, param::MIN_FREE_SPACE_MB);
 
-  std::list<String> cycleDirs = listCycleDirs("/archive");
-  if (cycleDirs.empty()) {
-    LOG_PRINTLN(
-        "[GC] Archive is empty, but free space is still low. Cannot cleanup.");
-    return; // 削除対象がない
-  }
-
-  int removedCount = 0;
-  bool spaceFreed = false; // 容量が確保できたか
-
-  // 5. 古いもの (リストの先頭) から順に削除するループ
-  for (const String &oldestCid : cycleDirs) {
-    if (!isCidUploaded(oldestCid) || oldestCid == g_cycleId) continue;
-    String dirPath = "/archive/" + oldestCid;
-    LOG_PRINTF("[GC] Removing old cycle: %s\n", dirPath.c_str());
-
-    if (removeDirRecursive(dirPath)) {
-      // ディレクトリ削除成功
-      removedCount++;
-      g_uploadedCidList.remove(
-          oldestCid); // メモリ上のアップロード履歴からも削除
-
-      // 6. 削除後に再度、空き容量をチェック
-      // (注: 毎回 usedBytes を呼ぶのは高コストですが確実です)
-      freeBytes = SD.totalBytes() - SD.usedBytes();
-
-      if (freeBytes >= MIN_FREE_BYTES) {
-        // しきい値を超える空き容量を確保できた
-        spaceFreed = true;
-        LOG_PRINTF("[GC] Successfully freed space. New free space: %llu MB.\n",
-                   freeBytes / (1024 * 1024));
-        break; // 削除ループを終了
-      }
-      // まだ足りないのでループを続行
-
-    } else {
-      LOG_PRINTLN(
-          "[GC] Failed to remove directory. It might remain in uploaded list.");
-      // 削除に失敗した場合、次のアイテムに進む
+  while (freeBytes < MIN_FREE_BYTES) {
+    String oldest[MAX_UPLOADS_LIMIT];
+    int count;
+    if (!scanArchive(false, "", oldest, count) || !count) break;
+    int removed = 0;
+    while (removed < count && freeBytes < MIN_FREE_BYTES) {
+      if (!removeDirRecursive("/archive/" + oldest[removed])) break;
+      ++removed;
+      uint64_t total = SD.totalBytes(), used = SD.usedBytes();
+      freeBytes = total >= used ? total - used : 0;
     }
-  } // End of for loop
-
-  if (!spaceFreed && removedCount > 0) {
-    LOG_PRINTLN("[WARN] Removed all possible cycles, but free space might "
-                "still be below threshold.");
-  }
-
-  LOG_PRINTF("[GC] Total cycles removed this run: %d\n", removedCount);
-
-  // 7. 削除処理が完了した後、アップロード履歴ファイルを更新する
-  if (removedCount > 0) {
-    // メモリリストの変更をSDカードファイルに反映する
-    File file = SD.open(UPLOADED_LIST_PATH, FILE_WRITE);
-    if (file) {
-      for (const String &cid : g_uploadedCidList) {
-        file.println(cid);
-      }
-      file.close();
-      LOG_PRINTLN("[GC] Rewrote uploaded CIDs list file.");
-    } else {
-      LOG_PRINTLN("[ERR] Failed to open uploaded list file for rewriting after "
-                  "GC!");
+    if (removed && !forgetRemoved(oldest, removed)) {
+      LOG_PRINTLN("[ERR] Cannot compact upload history.");
+      break;
     }
+    if (removed < count) break;
   }
 }
 
@@ -1485,6 +1500,11 @@ static void beginCapture() {
   LOG_PRINTLN("[STEP] Cycle Start: Capture Sequence");
   g_tCapStart = millis();          // Record start of capture
   g_cycleId = makeCycleIdNoTime(); // Generate the unique ID for this cycle
+  // Persist the ID before the first image write, including offline captures.
+  if (!createMarker(queuePath(NEXT, g_cycleId).c_str())) {
+    LOG_PRINTLN("[ERR] Cannot enqueue capture on SD.");
+    requestShutdownAndWait();
+  }
   g_tBegin = millis();             // Record start time
   g_syslogStartOff = 0; // Include boot/storage diagnostics in the first checkpoint
 
@@ -1591,7 +1611,8 @@ void setup() {
   elog::ensure();
   // Ensure /logs directory exists
   openNewDailyLogFile(); // Prepare the bounded serial log
-  loadUploadedList();
+  if (!recoverHistory()) { LOG_PRINTLN("[ERR] Cannot recover upload history."); requestShutdownAndWait(); }
+  if (!prepareQueue()) { LOG_PRINTLN("[ERR] Cannot initialize pending queue."); requestShutdownAndWait(); }
   cleanupOldArchives();
 
   // --- Main Operations ---
@@ -1611,8 +1632,6 @@ void setup() {
   // 3. Wi-Fi接続後、Piを探索して未送信分を巡回再送する。
   initWiFi();
   if (WiFi.status() == WL_CONNECTED) {
-    loadUploadedList();
-    // Load upload history from SD
     if (resolvePiHost()) { // mDNSでPiのIPアドレスを取得する。
       uploadPendingData();
     } else {
