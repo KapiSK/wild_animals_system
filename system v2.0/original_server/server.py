@@ -263,7 +263,7 @@ def get_or_increment_server_sequence(camera_id: str, edge_event_id: str, timeout
         data = load_server_sequence()
         floor = int(data.get(camera_id, {}).get('current_server_seq', 0))
         value = delivery_store.sequence(camera_id, edge_event_id, floor)
-        data[camera_id] = {'current_server_seq': max(floor, value),
+        data[camera_id] = {'current_server_seq': max(floor, value) if value < 2**63 else floor,
                            'last_edge_event_id': edge_event_id, 'last_update_time': time.time()}
         save_server_sequence(data)
         return f"{value:04d}"
@@ -272,6 +272,23 @@ def get_or_increment_server_sequence(camera_id: str, edge_event_id: str, timeout
 def init_server_sequence() -> None:
     data = load_server_sequence()
     updated = False
+
+    # Recover the local counter from saved filenames when an origin ID was
+    # previously imported as the server counter. Preserve all existing files.
+    for camera, entry in data.items():
+        if int(entry.get("current_server_seq", 0)) < 2**63:
+            continue
+        highest = 0
+        pattern = re.compile(re.escape(camera) + r"_\d{14}_(\d{1,19})(?:_[1-3][nd]?\.jpg|\.mov|\.mp4)", re.I)
+        for base in (UPLOAD_DIR, PROCESSED_DIR, VIDEO_DIR):
+            directory = Path(base) / camera
+            if directory.is_dir():
+                for path in directory.iterdir():
+                    match = pattern.fullmatch(path.name)
+                    if match and int(match[1]) < 2**63:
+                        highest = max(highest, int(match[1]))
+        entry["current_server_seq"] = highest
+        updated = True
     
     # 既存の event_metadata から最大の sequence を探す
     for root, _, files in os.walk(EVENT_METADATA_DIR):
@@ -284,11 +301,17 @@ def init_server_sequence() -> None:
                     camera_id = meta.get("camera_id", "")
                     if not event_id or not camera_id:
                         continue
+                    # Video-only satos metadata may be keyed by the sender's
+                    # event ID. Its digits do not represent a local sequence.
+                    if meta.get("source") == "satos" and meta.get("has_video") and not meta.get("images"):
+                        continue
                     
                     # event_id = {camera_id}_{seq}
                     parts = event_id.rsplit("_", 1)
                     if len(parts) == 2 and parts[1].isdigit():
                         seq_num = int(parts[1])
+                        if seq_num >= 2**63:
+                            continue
                         cam_data = data.get(camera_id, {
                             "current_server_seq": 0,
                             "last_edge_event_id": "",

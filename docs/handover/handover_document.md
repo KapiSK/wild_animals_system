@@ -2,6 +2,36 @@
 
 本ドキュメントは、wild_animals プロジェクト（エッジカメラ・エッジサーバ・クラウドの連携システム）のアーキテクチャ概要、各ノードのハードウェア・ソフトウェア情報、およびICOIACT論文の執筆（修正）状況をまとめた引継ぎ資料です。
 
+## 2026-12-11 本番運用の引継ぎ
+
+本番クラウドで長い連番になった保存名の修正は、運用者から完了報告あり。次の現地確認は、自作ESPと既製品カメラで各1回撮影し、同じ撮影をエッジ受領からクラウド処理まで追うこと。テスト環境はテストエッジ＋テストクラウドで構成し、satosは本番のみで運用する。
+
+### 稼働構成と確認できた範囲
+
+| 対象 | 構成・進捗 |
+|---|---|
+| 自作カメラ | XIAO ESP32S3 Plusは共通FTPユーザー `camera` で画像・マニフェストを送信し、MACとサイクル番号で個体・撮影を識別する。起動時のMAC表示とPIC16LF18313の生存確認ファームをビルド済み。PICはESPの電源遮断から約6時間後に再起動し、途中で撮影すれば計時を再開する。約3分30秒の撮影抑制時間を含む。 |
+| 既製品カメラ | 本番FTPに `ltl01`～`ltl03` を登録済み。1ユーザーを1台に割り当てる。3秒動画から0・1・2秒のJPEGを抽出し、3枚の受領後に一時動画を削除する。保存例は `ftp_ltl01-20261211134633123456-1.jpg`。番号はエッジでの受信時刻（日本時間）。再送の識別に使う `camera_ftp_video_cycles.sqlite3` も引継ぎ対象。 |
+| 本番エッジ | `kd01-rp4.local`、カメラ用LANは `192.168.8.16:2121`、APは `SLAB_KD01`。エッジは有線接続。FTP受信・camera-inbox・`kd-edge` を配置し、FTP待受、APIのHTTP 200、OpenCVのFFmpeg対応を確認。テスト環境ではエッジからクラウドへの画像転送・受領を確認済み。 |
+| 本番クラウド・satos | エッジとsatosは専用SFTPユーザー・別々の受信ディレクトリを使用する。採番時の `OverflowError` がsatos画像のHTTP 500と再試行を引き起こしていた。修正後は `POST /upload` が200、受信待ち26件が0件になった。クラウド保存名は `KD4_YYYYMMDDhhmmss_クラウド連番_画像番号.jpg`。送信元IDが長くても、通常のクラウド連番を使う。 |
+| 過去画像の分類 | テストで推論済みのSpeciesNet結果795件のうち、本番イベント・画像名・元JPEGのSHA-256が一致した779件を反映（運用者報告）。本番に対応するイベントがなかった16件は除外。対象は種判定結果で、前回コピー以降の新着画像は別途照合する。 |
+
+### 更新時に参照する本番の配置
+
+| ノード | 起動コードと保持データ |
+|---|---|
+| エッジ | APIは `/home/slab/wild_animals_edge_38d97369502a/system v2.0/KD_pi_server`、FTPは `/home/slab/camera-ftp-f6159f626245/camera_ftp.py`。状態・設定は `/home/slab/project/wild_animals_system/KD_pi_server`。FTPの設定は同ディレクトリの `.env.camera-ftp`。 |
+| クラウド | 展開先は `/home/slab/prod_env/wild_animals_cloud_38d97369502a`。APIと受信サービスは `system v2.0/original_server/venv-handover-compat2` を使用。画像・メタデータ・SQLite・設定は `/home/slab/prod_env/wild_animals_system/original_server` に保持。 |
+
+これらの展開先には個別に修正が適用されている。次の更新では各unitの `ExecStart` と `WorkingDirectory` を確認し、採番修正とファイル名移行ツールを含む版を記録してから反映する。[エッジ移行手順](../../system%20v2.0/KD_pi_server/PRODUCTION_MIGRATION.md)・[クラウド移行手順](../../system%20v2.0/original_server/PRODUCTION_MIGRATION.md)
+
+### 本番で次に記録する確認結果
+
+- [ ] **カメラ2経路の実機試験** — 自作ESPは `[FTP] Receipt OK` とMACで始まる新しいサイクル、既製品は `Video ... accepted as ftp_ltl01-... (3 frames)` を確認する。各サイクルの日時・IDと `kd-edge` の `complete=True images=[1, 2, 3]` を控える。[FTP運用手順](../../system%20v2.0/KD_pi_server/CAMERA_FTP.md)
+- [ ] **クラウドと通知** — 本番エッジで `forwarded=true` の撮影を1件選び、クラウド受領・推論・集計を追う。通知対象なら宛先で実着も確認する。改名済みの撮影はギャラリーで元画像・処理画像・種判定を開き、移行バックアップの保管先と対象台数を記録する。[クラウドファイル名修正ツール](../../system%20v2.0/original_server/tools/repair_cloud_filenames.py)
+- [ ] **無人時の生存確認** — 本番個体に書き込んだPIC・ESPの版、MAC、設置場所を対応付ける。PIR撮影後、次の検知がない状態で約6時間後に同じMACの新しいサイクルがエッジへ届くことを確認する。
+- [ ] **容量・通信量** — クラウドの `/` 枯渇で `/healthz` が507になった履歴あり。約15 GBの旧syslogの退避・照合・削除および旧venv整理後の空き容量は記録待ち。`df -h /`、HTTP 200、ログ増加量を確認する。本番エッジは月10 GBの回線枠に対し、実測の日次転送量を記録する。
+
 ## 1. システムアーキテクチャとハード・ソフト情報
 
 本システムは、現地での撮影からAI推論、クラウドでの集約・通知までを段階的に行う分散型アーキテクチャを採用しています。以下の4つの主要ノードで構成されています。

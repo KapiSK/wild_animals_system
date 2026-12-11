@@ -213,8 +213,12 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT value FROM sequences WHERE camera=? AND event=?", (camera,event)).fetchone()
             if old:
-                return old[0]
-            highest = db.execute("SELECT MAX(value) FROM sequences WHERE camera=?", (camera,)).fetchone()[0] or 0
+                return int(old[0])
+            # Historical oversized assignments remain readable for retries, but
+            # are not part of the server's integer counter for new events.
+            highest = db.execute("""SELECT MAX(value) FROM sequences
+                                    WHERE camera=? AND typeof(value)='integer'""",
+                                 (camera,)).fetchone()[0] or 0
             value = max(highest, floor) + 1
             db.execute("INSERT INTO sequences VALUES(?,?,?)", (camera,event,value))
             return value
