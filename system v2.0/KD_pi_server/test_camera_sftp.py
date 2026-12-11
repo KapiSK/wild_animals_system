@@ -154,7 +154,7 @@ class CameraSftpTest(unittest.TestCase):
         pattern = re.compile(r'/(?P<cycle>event\d+)_(?P<index>[123])\.jpg')
         def submit(upload, camera):
             selected_pattern = None if camera == 'other' else pattern
-            deliver(upload, camera, selected_pattern, 'http://edge', 'test-token')
+            deliver(upload, camera, selected_pattern, 'http://edge', 'test-token', self.inbox.root / 'cycles.sqlite3')
 
         server = make_server(('127.0.0.1', 0), {'north': 'one', 'south': 'two', 'other': 'three'},
                              self.inbox.root, None, submit)
@@ -186,16 +186,93 @@ class CameraSftpTest(unittest.TestCase):
                         with self.assertRaises(error_temp):
                             ftp.storbinary('STOR photo.jpeg', BytesIO(data))
                     for _ in range(2):
-                        ftp.storbinary('STOR photo.jpeg', BytesIO(data))
+                        ftp.storbinary('STOR photo.jpeg', BytesIO(data + b'camera trailer'))
         finally:
             stop.set()
             thread.join()
             server.close_all()
         with self.edge.store.connect() as db:
             self.assertEqual(db.execute('SELECT count(*) FROM jobs').fetchone()[0], 7)
+            self.assertEqual(db.execute("SELECT hash FROM images WHERE cycle LIKE 'ftp_other-%'").fetchone()[0],
+                             hashlib.sha256(data + b'camera trailer').hexdigest())
             cycles = db.execute('SELECT cycle, count(*) FROM images GROUP BY cycle').fetchall()
             self.assertEqual(sorted((cycle.split('-')[0], count) for cycle, count in cycles),
                              [('ftp_north', 3), ('ftp_other', 1), ('ftp_south', 3)])
+
+    def test_vendor_ftp_short_video_one_cycle_and_retry(self):
+        from ftplib import FTP, error_temp
+        from io import BytesIO
+        import threading
+        import cv2
+        import numpy as np
+        from camera_ftp import make_server, deliver
+
+        def clip(seconds):
+            path = Path(self.temp.name) / 'source.avi'
+            writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*'MJPG'), 5, (64, 48))
+            self.assertTrue(writer.isOpened())
+            try:
+                for i in range(seconds * 5):
+                    writer.write(np.full((48, 64, 3), 40 + i * 10, dtype=np.uint8))
+            finally:
+                writer.release()
+            return path.read_bytes()
+
+        short, video = clip(1), clip(3)
+        staged = []
+        def submit(upload, camera):
+            staged.append(upload.video_path)
+            deliver(upload, camera, None, 'http://edge', 'test-token', self.inbox.root / 'cycles.sqlite3')
+
+        server = make_server(('127.0.0.1', 0), {'ltl01': 'test'},
+                             Path(self.temp.name) / 'homes', None, submit)
+        stop = threading.Event()
+        def run():
+            while not stop.is_set():
+                server.serve_forever(timeout=0.05, blocking=False, handle_exit=False)
+        thread = threading.Thread(target=run)
+        thread.start()
+        def post(url, trust_env, **kw):
+            return self.client.post(url, **kw)
+        def fail_second(url, trust_env, **kw):
+            if kw['headers']['X-File-Name'].endswith('-2.jpg'):
+                raise httpx.ConnectError('offline')
+            return post(url, trust_env, **kw)
+        try:
+            with FTP() as ftp:
+                ftp.connect('127.0.0.1', server.socket.getsockname()[1], timeout=10)
+                ftp.login('ltl01', 'test')
+                with patch('camera_ftp.httpx.post') as request, self.assertRaises(error_temp):
+                    ftp.storbinary('STOR clip.AVI', BytesIO(short))
+                request.assert_not_called()
+                with patch('camera_ftp.httpx.post', side_effect=fail_second), self.assertRaises(error_temp):
+                    ftp.storbinary('STOR clip.AVI', BytesIO(video))
+                with patch('camera_ftp.httpx.post', side_effect=post):
+                    for name in ('clip.AVI', 'retry.AVI'):
+                        self.assertTrue(ftp.storbinary('STOR ' + name, BytesIO(video)).startswith('226'))
+        finally:
+            stop.set()
+            thread.join()
+            server.close_all()
+        self.assertTrue(all(not path.exists() for path in staged))
+        with self.edge.store.connect() as db:
+            rows = db.execute('SELECT cycle, idx, path FROM images ORDER BY idx').fetchall()
+            self.assertEqual(db.execute('SELECT count(*) FROM jobs').fetchone()[0], 3)
+        self.assertEqual([r['idx'] for r in rows], [1, 2, 3])
+        self.assertEqual(len({r['cycle'] for r in rows}), 1)
+        self.assertRegex(rows[0]['cycle'], r'^ftp_ltl01-[0-9]{20}$')
+        for row, expected in zip(rows, [40, 90, 140]):
+            self.assertAlmostEqual(cv2.imread(row['path']).mean(), expected, delta=3)
+
+    def test_video_timestamp_collision_and_retry(self):
+        from datetime import datetime, timedelta
+        from camera_ftp import video_cycle
+        db = Path(self.temp.name) / 'cycles.sqlite3'
+        now = datetime(2026, 12, 11, 13, 46, 33, 123456)
+        first = video_cycle(db, 'ltl01', 'first', now)
+        self.assertEqual(first, 'ftp_ltl01-20261211134633123456')
+        self.assertNotEqual(first, video_cycle(db, 'ltl01', 'other', now))
+        self.assertEqual(first, video_cycle(db, 'ltl01', 'first', now + timedelta(days=1)))
 
     def test_edge_forward_only_marks_sent_after_sftp_receipt(self):
         ready, _ = self.stage()

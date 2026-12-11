@@ -32,6 +32,8 @@
 #define PIR_WARMUP_SECONDS   35U
 #define TIMEOUT_MAX_COUNT  1800U
 #define INTERVAL_WDT_CYCLES 105U
+/* Timer0 runs from nominal 31 kHz LFINTOSC with a 1:16384 prescaler. */
+#define HEARTBEAT_TICKS ((uint16_t)((6UL * 3600UL * 31000UL + 8192UL) / 16384UL))
 
 /* WDT prescale codes: nominal 8ms and 2s. */
 #define WDT_MONITOR_PS       3U
@@ -108,6 +110,14 @@ static uint8_t outside(uint16_t sample)
     return (sample <= PIR_LOW_COUNTS || sample >= PIR_HIGH_COUNTS);
 }
 
+static void restart_heartbeat_timer(void)
+{
+    T0CON0 = 0x10;              /* Stop Timer0 in 16-bit mode. */
+    TMR0H = 0;
+    TMR0L = 0;                  /* Writing low commits both bytes. */
+    T0CON0 = 0x90;              /* Enabled, 16-bit, 1:1 postscaler. */
+}
+
 static void camera_cycle(void)
 {
     uint16_t count;
@@ -134,6 +144,7 @@ static void camera_cycle(void)
 
     PIC_SIG = 0;                 /* Drop signal before switched power. */
     POWER_EN = 0;
+    restart_heartbeat_timer();   /* Cooldown counts toward the next six hours. */
     LED = 0;
 
     /* Match the old nominal 210s cooldown, not its WDT count. */
@@ -151,6 +162,7 @@ static void camera_cycle(void)
 void main(void)
 {
     uint8_t i;
+    uint8_t pir_armed = 0;
 
     INTCON = 0;
     LATA = 0;
@@ -161,6 +173,8 @@ void main(void)
     ADCON0 = 0x08;              /* ANA2, ADON=0. */
     ADCON1 = 0x80;              /* Right-justified, Fosc/2, VDD/VSS. */
 
+    T0CON1 = 0x9e;              /* LFINTOSC, asynchronous in Sleep, 1:16384. */
+    restart_heartbeat_timer();
     set_wdt(WDT_LONG_PS);
     blink(3, 200);
     /* 35s warm-up. No camera activation during this time. */
@@ -173,17 +187,18 @@ void main(void)
 
     set_wdt(WDT_MONITOR_PS);
     for (;;) {
-        /* Rearm after an in-band sample, including after cooldown.
-         * Persistent out-of-band signal does not repeatedly wake camera.
-         */
-        while (outside(read_pir()))
-            sleep_tick();
+        uint8_t low = TMR0L;    /* Reading low latches high, even at rollover. */
+        uint16_t now = ((uint16_t)TMR0H << 8) | low;
+        uint8_t due = now >= HEARTBEAT_TICKS;
+        uint8_t motion = outside(read_pir());
 
-        /* A single out-of-band sample is sufficient. No ratio test. */
-        do {
+        if (due || (pir_armed && motion)) {
+            pir_armed = 0;
+            camera_cycle();
+        } else {
+            if (!motion)
+                pir_armed = 1;
             sleep_tick();
-        } while (!outside(read_pir()));
-
-        camera_cycle();
+        }
     }
 }

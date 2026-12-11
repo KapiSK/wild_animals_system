@@ -429,7 +429,14 @@ static bool initCamera() {
     return false;
   }
 
-  // センサーの反転・明るさなどはここでは追加設定しない。
+  // 装着方向に合わせ、ドライバー初期化時の向きから180度回転して撮影する。
+  sensor_t *sensor = esp_camera_sensor_get();
+  if (!sensor || sensor->set_hmirror(sensor, !sensor->status.hmirror) != 0 ||
+      sensor->set_vflip(sensor, !sensor->status.vflip) != 0) {
+    LOG_PRINTLN("[ERR] Cannot set camera orientation.");
+    esp_camera_deinit();
+    return false;
+  }
 
   return true; // Success
 }
@@ -1582,6 +1589,13 @@ void setup() {
   // 起動ログ。Piとの同期前なのでUTCは未確定として扱う。
   LOG_PRINTLN("\n=== ESP-CAM Boot: UTC unknown until edge synchronization ===");
   g_tWake = millis();
+  uint8_t mac[6];
+  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+    LOG_PRINTF("[BOOT] MAC Address: %02X:%02X:%02X:%02X:%02X:%02X\n",
+               mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  } else {
+    LOG_PRINTLN("[BOOT] Wi-Fi STA MAC unavailable");
+  }
   // 起動後の時刻を記録する。ESP32側ではPIR・タイマーの起動原因を判別しない。
 
   // --- Initialize Hardware ---
