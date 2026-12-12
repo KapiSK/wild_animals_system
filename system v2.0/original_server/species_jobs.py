@@ -131,6 +131,8 @@ async def supervise_worker(database, metadata_dir):
     """One CPU-limited child per server process; never import server.py in child."""
     if not enabled():
         return
+    from pipeline_common import Store
+    store = Store(database)
     environment = os.environ.copy()
     threads = int(environment.get('SPECIESNET_CPU_THREADS', '1'))
     if threads < 1:
@@ -141,13 +143,19 @@ async def supervise_worker(database, metadata_dir):
     while True:
         process = None
         try:
+            if not await asyncio.to_thread(store.has_claimable, 'species'):
+                await asyncio.sleep(5)
+                continue
             process = await asyncio.create_subprocess_exec(
                 sys.executable, str(Path(__file__).with_name('species_worker.py')),
                 '--database', str(Path(database).resolve()), '--metadata-dir', str(Path(metadata_dir).resolve()),
                 env=environment, **options)
             logger.info('SpeciesNet worker started (pid=%s)', process.pid)
             code = await process.wait()
-            logger.error('SpeciesNet worker exited (%s); restarting', code)
+            if code:
+                logger.error('SpeciesNet worker exited (%s); checking queue again', code)
+            else:
+                logger.info('SpeciesNet worker released after idle timeout')
         except asyncio.CancelledError:
             raise
         except Exception:

@@ -24,6 +24,24 @@ def server_function(name, namespace):
 
 
 class SpeciesJobTests(unittest.IsolatedAsyncioTestCase):
+    async def test_idle_worker_resumes_expired_and_new_work(self):
+        store = self.store
+        seen = []
+        async def handle(payload):
+            seen.append(payload)
+
+        await worker(store, 'species', handle, idle_timeout=0)
+        store.enqueue('example', 'species', {'id': 1})
+        self.assertTrue(store.has_claimable('species'))
+        store.claim('species')
+        self.assertFalse(store.has_claimable('species'))
+        with store.connect() as db:
+            db.execute("UPDATE jobs SET lease=0 WHERE key='example'")
+        self.assertTrue(store.has_claimable('species'))
+        await worker(store, 'species', handle, idle_timeout=0)
+        self.assertEqual(seen, [{'id': 1}])
+        self.assertFalse(store.has_claimable('species'))
+
     async def test_legacy_md_evidence_survives_classification_retry(self):
         payload = {'camera_id': 'A', 'event_id': 'one', 'filename': 'frame.jpg',
                    'path': str(self.image), 'detections': [], 'recover_legacy': True,

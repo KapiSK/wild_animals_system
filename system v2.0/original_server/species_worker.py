@@ -29,7 +29,7 @@ async def main(database, metadata_dir):
     async def handle(payload):
         await classify_job(metadata_dir, payload, classifier, legacy_detector)
 
-    await worker(store, 'species', handle)
+    await worker(store, 'species', handle, idle_timeout=300)
 
 
 if __name__ == '__main__':

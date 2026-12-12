@@ -5,7 +5,7 @@ import smtplib
 from email.message import EmailMessage
 from datetime import datetime
 from fastapi import FastAPI, UploadFile, File, BackgroundTasks, Depends, HTTPException, status, Header, Request, Form, Query
-from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse, JSONResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 from typing import Optional
@@ -2124,6 +2124,8 @@ async def delete_cycle(camera_id: str, cycle_id: str, principal: dict = Depends(
 
 @app.get("/api/images")
 async def get_images(
+    request: Request,
+    gallery_summary: bool = False,
     detection: str = "all",
     label: str = "all",
     video: str = "all",
@@ -2169,10 +2171,15 @@ async def get_images(
             "min_conf": min_conf,
         }
         metadata_map = build_event_metadata_map(PROCESSED_DIR, proc_files)
-        proc_files = [path for path in proc_files if file_matches_filters(path, metadata_map, filters)]
-        raw_files = [path for path in raw_files if file_matches_filters(path, metadata_map, filters)]
+        if any(value != "all" for value in (detection, label, video, source)) or min_conf is not None:
+            proc_files = [path for path in proc_files if file_matches_filters(path, metadata_map, filters)]
+            raw_files = [path for path in raw_files if file_matches_filters(path, metadata_map, filters)]
+        if gallery_summary:
+            fields = ("cycle_time", "labels", "groups", "is_test", "video_paths", "image_summaries")
+            metadata_map = {key: {field: meta[field] for field in fields if field in meta}
+                            for key, meta in metadata_map.items()}
         
-        return {
+        listing = {
             "status": "ok",
             "raw": raw_files,
             "processed": proc_files,
@@ -2184,6 +2191,17 @@ async def get_images(
                 "allowed_cameras": principal.get("allowed_cameras") or []
             }
         }
+        if gallery_summary:
+            response = JSONResponse(listing)
+            etag = '"' + hashlib.sha256(response.body).hexdigest() + '"'
+            response.headers["ETag"] = etag
+            response.headers["Cache-Control"] = "private, no-cache"
+            response.headers["Vary"] = "Authorization, Cookie"
+            if request.headers.get("if-none-match") == etag:
+                return Response(status_code=304, headers={k: response.headers[k]
+                                for k in ("ETag", "Cache-Control", "Vary")})
+            return response
+        return listing
     except Exception as e:
         logger.error(f"Failed to get image list: {e}")
         return {"status": "error", "message": str(e)}
@@ -3621,8 +3639,8 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
         
         <div class="controls-container">
             <div class="tabs">
-                <button class="tab active" onclick="showTab('processed')">検出枠付きの画像</button>
-                <button class="tab" onclick="showTab('raw')">元の画像</button>
+                <button class="tab active" onclick="showTab('processed', this)">検出枠付きの画像</button>
+                <button class="tab" onclick="showTab('raw', this)">元の画像</button>
             </div>
             <div class="view-mode-selector">
                 <label for="viewMode">表示形式:</label>
@@ -3714,6 +3732,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             let currentMetadata = null;
             let currentTelemetry = null;
             let currentViewMode = 'grouped';
+            let activeGalleryType = 'processed';
             let currentExpandedSections = {};
             let currentCycleImageMode = {};
             let currentFilters = {detection: 'all', label: 'all', video: 'all', source: 'all', min_conf: ''};
@@ -3724,27 +3743,23 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
 
             function changeFlatPage(delta) {
                 flatPagination.page += delta;
-                renderGallery('gallery-processed', currentProcessed, '/images/processed');
-                renderGallery('gallery-raw', currentRaw, '/images/raw');
+                rerenderGalleries();
             }
             function changeFlatLimit(limit) {
                 flatPagination.limit = parseInt(limit, 10);
                 flatPagination.page = 1;
-                renderGallery('gallery-processed', currentProcessed, '/images/processed');
-                renderGallery('gallery-raw', currentRaw, '/images/raw');
+                rerenderGalleries();
             }
             function changeGroupedPage(folder, delta) {
                 if (!groupedPagination[folder]) groupedPagination[folder] = { page: 1, limit: 10 };
                 groupedPagination[folder].page += delta;
-                renderGallery('gallery-processed', currentProcessed, '/images/processed');
-                renderGallery('gallery-raw', currentRaw, '/images/raw');
+                rerenderGalleries();
             }
             function changeGroupedLimit(folder, limit) {
                 if (!groupedPagination[folder]) groupedPagination[folder] = { page: 1, limit: 10 };
                 groupedPagination[folder].limit = parseInt(limit, 10);
                 groupedPagination[folder].page = 1;
-                renderGallery('gallery-processed', currentProcessed, '/images/processed');
-                renderGallery('gallery-raw', currentRaw, '/images/raw');
+                rerenderGalleries();
             }
 
             function openOverlay(src) {
@@ -3756,23 +3771,13 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                 document.getElementById('imageOverlay').classList.remove('active');
             }
 
-            function arraysEqual(a, b) {
-                if (a === b) return true;
-                if (a == null || b == null) return false;
-                if (a.length !== b.length) return false;
-                for (let i = 0; i < a.length; ++i) {
-                    if (a[i] !== b[i]) return false;
-                }
-                return true;
-            }
-
-            function showTab(type) {
+            function showTab(type, button) {
+                activeGalleryType = type;
                 document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
                 document.querySelectorAll('.gallery-container').forEach(el => el.classList.remove('active'));
-                if (event && event.target && event.target.classList) {
-                    event.target.classList.add('active');
-                }
+                button.classList.add('active');
                 document.getElementById('gallery-' + type).classList.add('active');
+                rerenderGalleries();
             }
 
             function toggleSection(sectionId) {
@@ -3780,8 +3785,12 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                 const arrow = document.getElementById(sectionId + '-arrow');
                 if (!el) return;
                 if (el.style.display === 'none' || el.style.display === '') {
-                    el.style.display = 'block';
                     currentExpandedSections[sectionId] = true;
+                    if (el.hasAttribute('data-deferred')) {
+                        rerenderGalleries();
+                        return;
+                    }
+                    el.style.display = 'block';
                     if (arrow) arrow.style.transform = 'rotate(90deg)';
                 } else {
                     el.style.display = 'none';
@@ -3809,24 +3818,16 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                     calendarContainer.style.display = 'none';
                     document.querySelector('.tabs').style.display = 'flex';
                     // 元のタブの表示状態を復元（activeなタブのコンテナを表示）
-                    const activeTab = document.querySelector('.tab.active');
-                    if (activeTab && activeTab.textContent.includes('Raw')) {
-                        rawContainer.style.display = 'block';
-                        processedContainer.style.display = 'none';
-                    } else {
-                        processedContainer.style.display = 'block';
-                        rawContainer.style.display = 'none';
-                    }
+                    rawContainer.style.display = '';
+                    processedContainer.style.display = '';
                     document.getElementById('sortControls').style.display = mode === 'flat' ? 'flex' : 'none';
-                    renderGallery('gallery-processed', currentProcessed, '/images/processed');
-                    renderGallery('gallery-raw', currentRaw, '/images/raw');
+                    rerenderGalleries();
                 }
             }
 
             function updateSortAndRerender() {
                 currentSortMode = document.getElementById('sortBy').value;
-                renderGallery('gallery-processed', currentProcessed, '/images/processed');
-                renderGallery('gallery-raw', currentRaw, '/images/raw');
+                rerenderGalleries();
             }
 
             function updateFilters() {
@@ -3902,42 +3903,6 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                 return '#2b6cb0';
             }
 
-            function sortCycles(cycles, sortMode) {
-                const entries = Object.entries(cycles);
-                
-                if (sortMode === 'date_desc') {
-                    entries.sort((a, b) => {
-                        const timeA = extractTimestampFromImagePath(a[1][0]);
-                        const timeB = extractTimestampFromImagePath(b[1][0]);
-                        return timeB.localeCompare(timeA);
-                    });
-                } else if (sortMode === 'date_asc') {
-                    entries.sort((a, b) => {
-                        const timeA = extractTimestampFromImagePath(a[1][0]);
-                        const timeB = extractTimestampFromImagePath(b[1][0]);
-                        return timeA.localeCompare(timeB);
-                    });
-                } else if (sortMode === 'detections_desc') {
-                    entries.sort((a, b) => {
-                        const countA = getDetectionCountForCycle(a[0]);
-                        const countB = getDetectionCountForCycle(b[0]);
-                        return countB - countA;
-                    });
-                } else if (sortMode === 'detections_asc') {
-                    entries.sort((a, b) => {
-                        const countA = getDetectionCountForCycle(a[0]);
-                        const countB = getDetectionCountForCycle(b[0]);
-                        return countA - countB;
-                    });
-                }
-                
-                const result = {};
-                entries.forEach(([key, value]) => {
-                    result[key] = value;
-                });
-                return result;
-            }
-
             function groupImagesByCycle(images) {
                 const groups = {};
                 images.forEach(img => {
@@ -3948,15 +3913,9 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                 return groups;
             }
 
-            function getDetectionCountForCycle(cycleId) {
-                if (!currentMetadata) return 0;
-                for (const key in currentMetadata) {
-                    if (key.endsWith(`/${cycleId}`)) {
-                        const meta = currentMetadata[key];
-                        return (meta.labels && meta.labels.length) || 0;
-                    }
-                }
-                return 0;
+            function getDetectionCountForCycle([cycleId, images]) {
+                const folder = images[0].split('/')[0];
+                return currentMetadata?.[`${folder}/${cycleId}`]?.labels?.length || 0;
             }
 
             function sortCycles(cycles, sortMode) {
@@ -3976,14 +3935,14 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                     });
                 } else if (sortMode === 'detections_desc') {
                     entries.sort((a, b) => {
-                        const countA = getDetectionCountForCycle(a[0]);
-                        const countB = getDetectionCountForCycle(b[0]);
+                        const countA = getDetectionCountForCycle(a);
+                        const countB = getDetectionCountForCycle(b);
                         return countB - countA;
                     });
                 } else if (sortMode === 'detections_asc') {
                     entries.sort((a, b) => {
-                        const countA = getDetectionCountForCycle(a[0]);
-                        const countB = getDetectionCountForCycle(b[0]);
+                        const countA = getDetectionCountForCycle(a);
+                        const countB = getDetectionCountForCycle(b);
                         return countA - countB;
                     });
                 }
@@ -4000,8 +3959,8 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             }
 
             function rerenderGalleries() {
-                renderGallery('gallery-processed', currentProcessed, '/images/processed');
-                renderGallery('gallery-raw', currentRaw, '/images/raw');
+                const images = activeGalleryType === 'raw' ? currentRaw : currentProcessed;
+                renderGallery('gallery-' + activeGalleryType, images, '/images/' + activeGalleryType);
             }
 
             function getImageSummary(folder, cycleId, filename) {
@@ -4061,7 +4020,6 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                     for (const folder of Object.keys(groups).sort()) {
                         const folderImages = groups[folder];
                         const sectionId = `cam-section-${containerId}-${folder.replace(/[^a-z0-9]/gi, '_')}`;
-                        const cycleGroups = groupImagesByCycle(folderImages);
                         const isSectionExpanded = !!currentExpandedSections[sectionId];
 
                         let teleHtml = '';
@@ -4172,9 +4130,14 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                         <span id="${sectionId}-arrow" style="font-size:1.2rem; transition: transform 0.3s; transform:${isSectionExpanded ? 'rotate(90deg)' : 'rotate(0deg)'};">▶</span>
                                     </div>
                                 </div>
-                                <div id="${sectionId}" style="display:${isSectionExpanded ? 'block' : 'none'}; overflow:hidden; transition: all 0.3s ease;">
+                                <div id="${sectionId}" ${isSectionExpanded ? '' : 'data-deferred'} style="display:${isSectionExpanded ? 'block' : 'none'}; overflow:hidden; transition: all 0.3s ease;">
                         `;
 
+                        if (!isSectionExpanded) {
+                            html += '</div></div>';
+                            continue;
+                        }
+                        const cycleGroups = groupImagesByCycle(folderImages);
                         const allCycleIds = Object.keys(cycleGroups).sort().reverse();
                         const totalCycles = allCycleIds.length;
                         if (!groupedPagination[folder]) groupedPagination[folder] = { page: 1, limit: 10 };
@@ -4339,28 +4302,16 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                         const flatCycleSectionId = `flat-cycle-${containerId}-${cycleId.replace(/[^a-z0-9]/gi, '_')}`;
                         const isFlatCycleExpanded = !!currentExpandedSections[flatCycleSectionId];
                         
-                        let cycleMetaKey = null;
-                        let detectionCount = 0;
                         let labelsStr = 'No detections';
                         let badgeClass = 'no-labels';
                         
-                        if (currentMetadata) {
-                            for (const key in currentMetadata) {
-                                if (key.endsWith(`/${cycleId}`)) {
-                                    cycleMetaKey = key;
-                                    const meta = currentMetadata[key];
-                                    if (meta.labels && meta.labels.length > 0) {
-                                        detectionCount = meta.labels.length;
-                                        labelsStr = (meta.is_test?'テスト / ':'') + (meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ');
-                                        badgeClass = 'labels';
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                        
                         const pathParts = previewImage.split('/');
                         const folder = pathParts.length > 1 ? pathParts[0] : 'Root';
+                        const meta = currentMetadata?.[`${folder}/${cycleId}`];
+                        if (meta?.labels?.length) {
+                            labelsStr = (meta.is_test?'テスト / ':'') + (meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ');
+                            badgeClass = 'labels';
+                        }
                         const timeStr = getCycleTime(folder, cycleId);
                         const timeHtml = timeStr ? `<span style="font-size: 0.9em; color: #4a5568; margin-left: 12px;">🕒 ${timeStr}</span>` : '';
                         
@@ -4457,7 +4408,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                 const firstDay = new Date(year, month, 1).getDay();
                 const daysInMonth = new Date(year, month + 1, 0).getDate();
                 
-                const sourceMode = document.querySelector('.tab.active').textContent.includes('Raw') ? 'raw' : 'processed';
+                const sourceMode = activeGalleryType;
                 const imagesSource = sourceMode === 'raw' ? currentRaw : currentProcessed;
                 const allCyclesMap = groupImagesByCycle(imagesSource || []);
 
@@ -4586,7 +4537,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                 
                 targetCycles.sort((a, b) => b.cycleId.localeCompare(a.cycleId));
                 
-                const sourceMode = document.querySelector('.tab.active').textContent.includes('Raw') ? 'raw' : 'processed';
+                const sourceMode = activeGalleryType;
                 const imagesSource = sourceMode === 'raw' ? currentRaw : currentProcessed;
                 const allCyclesMap = groupImagesByCycle(imagesSource || []);
                 
@@ -4667,6 +4618,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             }
 
             let galleryRequest = null;
+            let galleryETag = null;
             function fetchImages() {
                 if (galleryRequest) galleryRequest.abort();
                 const request = new AbortController();
@@ -4676,15 +4628,22 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                     if (!response.ok) throw new Error('読み込みに失敗しました');
                     return response.json();
                 }
-                const params = new URLSearchParams();
+                const params = new URLSearchParams({gallery_summary: 'true'});
                 Object.entries(currentFilters).forEach(([key, value]) => {
                     if (value && value !== 'all') params.set(key, value);
                 });
                 const query = params.toString();
                 Promise.all([
-                    fetch('/api/images' + (query ? `?${query}` : ''), {signal: request.signal}).then(readResponse),
+                    fetch('/api/images?' + query, {
+                        signal: request.signal,
+                        cache: 'no-store',
+                        headers: galleryETag ? {'If-None-Match': galleryETag} : {}
+                    }).then(async response => response.status === 304 ? null : {
+                        data: await readResponse(response), etag: response.headers.get('ETag')
+                    }),
                     fetch('/api/telemetry', {signal: request.signal}).then(readResponse)
-                ]).then(([data, teleData]) => {
+                ]).then(([listing, teleData]) => {
+                    if (request !== galleryRequest) return;
                     let teleChanged = false;
                     if (teleData.status === 'ok') {
                         const newTeleStr = JSON.stringify(teleData.telemetry || {});
@@ -4693,31 +4652,26 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                             currentTelemetry = teleData.telemetry || {};
                         }
                     }
-                    if (data.status === 'ok') {
-                        const processedChanged = !arraysEqual(currentProcessed, data.processed);
-                        const rawChanged = !arraysEqual(currentRaw, data.raw);
-                        
-                        const metadataChanged = JSON.stringify(currentMetadata) !== JSON.stringify(data.metadata);
-                        if (processedChanged || rawChanged || teleChanged || metadataChanged) {
-                            currentProcessed = data.processed;
-                            currentRaw = data.raw;
-                            currentMetadata = data.metadata;
-                            if (currentViewMode === 'calendar') {
-                                renderCalendar();
-                                if (currentSelectedDateKey) {
-                                    showCalendarDateEvents(currentSelectedDateKey);
-                                }
-                            } else {
-                                renderGallery('gallery-processed', data.processed, '/images/processed');
-                                renderGallery('gallery-raw', data.raw, '/images/raw');
-                            }
-                        }
-                        document.getElementById('gallery-status').textContent = '更新: ' + new Date().toLocaleTimeString('ja-JP') + ' · 表示中は30秒ごとに自動更新';
-                    } else {
-                        throw new Error('観測記録を取得できませんでした');
+                    if (listing) {
+                        if (listing.data.status !== 'ok') throw new Error('観測記録を取得できませんでした');
+                        currentProcessed = listing.data.processed;
+                        currentRaw = listing.data.raw;
+                        currentMetadata = listing.data.metadata;
+                        galleryETag = listing.etag;
                     }
+                    if (listing || teleChanged) {
+                        if (currentViewMode === 'calendar') {
+                            renderCalendar();
+                            if (currentSelectedDateKey) showCalendarDateEvents(currentSelectedDateKey);
+                        } else {
+                            rerenderGalleries();
+                        }
+                    }
+                    document.getElementById('gallery-status').textContent = '更新: ' + new Date().toLocaleTimeString('ja-JP') + ' · 表示中は30秒ごとに自動更新';
                 }).catch(err => {
                     if (err.name !== 'AbortError') document.getElementById('gallery-status').textContent = err.message + '。「最新の情報に更新」で再試行してください。';
+                }).finally(() => {
+                    if (galleryRequest === request) galleryRequest = null;
                 });
             }
 
@@ -4742,7 +4696,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             // Initial load
             fetchImages();
             // Avoid unnecessary background requests while another tab is active.
-            setInterval(() => { if (!document.hidden) fetchImages(); }, 30000);
+            setInterval(() => { if (!document.hidden && !galleryRequest) fetchImages(); }, 30000);
             document.addEventListener('visibilitychange', () => { if (!document.hidden) fetchImages(); });
         </script>
     

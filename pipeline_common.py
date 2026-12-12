@@ -223,13 +223,21 @@ class Store:
             db.execute("INSERT INTO sequences VALUES(?,?,?)", (camera,event,value))
             return value
 
+    _claimable = """kind=? AND ((state='ready' AND available<=?)
+                               OR (state='working' AND lease<?))"""
+
+    def has_claimable(self, kind):
+        now = time.time()
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM jobs WHERE " + self._claimable + " LIMIT 1",
+                              (kind, now, now)).fetchone() is not None
+
     def claim(self, kind, lease_seconds=120):
         now, token = time.time(), uuid.uuid4().hex
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("""SELECT * FROM jobs WHERE kind=? AND
-                ((state='ready' AND available<=?) OR (state='working' AND lease<?))
-                ORDER BY available,key LIMIT 1""", (kind,now,now)).fetchone()
+            row = db.execute("SELECT * FROM jobs WHERE " + self._claimable +
+                             " ORDER BY available,key LIMIT 1", (kind,now,now)).fetchone()
             if not row:
                 return None
             db.execute("UPDATE jobs SET state='working',token=?,lease=?,attempts=attempts+1 WHERE key=?",
@@ -293,21 +301,28 @@ class Store:
                    'forward_ms': result.get('forward_ms'), 'end_to_end_ms': result.get('end_to_end_ms')}
 
 
-async def worker(store, kind, handler):
+async def worker(store, kind, handler, idle_timeout=None):
     """Separate worker per stage; a slow transfer never holds the inference lock."""
     async def heartbeat(job):
         while True:
             await asyncio.sleep(30)
             await asyncio.to_thread(store.renew, job)
 
+    idle_since = None
     while True:
         job = None
         renewal = None
         try:
             job = await asyncio.to_thread(store.claim, kind)
             if not job:
+                if idle_timeout is not None:
+                    if idle_since is None:
+                        idle_since = time.monotonic()
+                    if time.monotonic() - idle_since >= idle_timeout:
+                        return
                 await asyncio.sleep(1)
                 continue
+            idle_since = None
             renewal = asyncio.create_task(heartbeat(job))
             await handler(job['payload'])
             await asyncio.to_thread(store.complete, job)

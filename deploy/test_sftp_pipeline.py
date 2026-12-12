@@ -178,6 +178,27 @@ class CloudSftpTests(CloudFixture):
         self.assertEqual(status['status'], 'ok')
         self.assertEqual(list((self.inbox.root / 'receipts').glob('*.json')), [])
 
+    def test_cloud_retry_waits_without_delaying_other_uploads(self):
+        failed, _ = self.stage(1)
+        other, _ = self.stage(2)
+        clock = [100]
+        attempted = []
+        def process(path, client):
+            attempted.append(path)
+            if path == failed and clock[0] < 105:
+                raise ValueError('temporary failure')
+            path.unlink()
+        with patch.object(self.inbox, 'process', side_effect=process), patch(
+                'transfer_receiver.time.monotonic', side_effect=lambda: clock[0]):
+            with self.assertLogs('transfer_receiver', level='ERROR'):
+                self.inbox.scan(self.client)
+            self.inbox.scan(self.client)
+            self.assertEqual(attempted, [failed, other])
+            clock[0] = 105
+            self.inbox.scan(self.client)
+            self.assertEqual(attempted, [failed, other, failed])
+            self.assertFalse(self.inbox.retry_schedule)
+
 
 class LocalSftp:
     """Implements the client file operations over an isolated local test inbox."""

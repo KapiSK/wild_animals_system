@@ -61,6 +61,7 @@ class Inbox:
         if role not in ROLE_KINDS:
             raise ValueError('Unknown receiver role')
         self.role = role
+        self.retry_schedule = {}
         for name in ('incoming', 'receipts'):
             if (self.root / name).is_symlink():
                 raise ValueError('Inbox directories must not be symlinks')
@@ -145,12 +146,25 @@ class Inbox:
                  'role': self.role, 'kinds': sorted(ROLE_KINDS[self.role])})
         if not healthy:
             return
-        for ready in sorted((self.root / 'incoming').glob('*.ready')):
+        pending = sorted((self.root / 'incoming').glob('*.ready'))
+        if self.retry_schedule:
+            for missing in self.retry_schedule.keys() - set(pending):
+                del self.retry_schedule[missing]
+        for ready in pending:
+            due, delay = self.retry_schedule.get(ready, (0, 0))
+            if due > time.monotonic():
+                continue
             try:
                 self.process(ready, client)
+                self.retry_schedule.pop(ready, None)
             except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError):
                 # No success ACK on failure. Keep data for diagnosis/retry.
-                logger.exception('Transfer retained: %s', ready.name)
+                if self.role == 'cloud':
+                    delay = min(300, max(5, delay * 2))
+                    self.retry_schedule[ready] = (time.monotonic() + delay, delay)
+                    logger.exception('Transfer retained: %s; retry in %ss', ready.name, delay)
+                else:
+                    logger.exception('Transfer retained: %s', ready.name)
 
 
 def main():
@@ -180,7 +194,7 @@ def main():
                 except OSError:
                     logger.exception('Inbox unavailable; retaining uploads')
                     time.sleep(5)
-                time.sleep(0.25)
+                time.sleep(2 if args.role == 'cloud' else 0.25)
 
 
 if __name__ == '__main__':
