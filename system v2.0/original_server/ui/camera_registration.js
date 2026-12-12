@@ -48,6 +48,22 @@
   const actions=node('div');actions.className='setup-actions';const edit=node('button',registered?'設定を編集':'このカメラを登録');edit.type='button';edit.onclick=()=>open(source,id);actions.append(edit);
   if(registered){const remove=node('button','登録解除');remove.type='button';remove.onclick=()=>unregister(source,id);actions.append(remove)}
   const camera=id||source;
+  if(/^[A-Za-z0-9_-]+$/.test(camera)){
+   const purge=node('button','観測記録を削除');
+   purge.type='button';
+   purge.onclick=()=>{
+    if(busy||loading)return;
+    if(dirty){status('編集中の設定を保存またはキャンセルしてください。',true);return}
+    window.openCameraPurge(camera,load);
+   };
+   actions.append(purge);
+   if(!registered){
+    const remove=node('button','カメラを完全削除');
+    remove.type='button';
+    remove.onclick=()=>removeCamera(camera);
+    actions.append(remove);
+   }
+  }
   if(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(camera)){
    const classify=node('button','過去画像を分類');classify.type='button';
    classify.onclick=()=>{if(busy||!discard())return;window.dispatchEvent(new CustomEvent('species-backfill-camera',{detail:{camera,name:c.display_name||camera}}))};actions.append(classify);
@@ -122,6 +138,26 @@
   }catch(e){dirty=true;status((mappingSaved||editing?'一部の設定が保存済みの場合があります。入力は保持しています。同じ内容で再度保存できます。 ':'入力は保持しています。 ')+e.message,true)}
   finally{setBusy(false)}
  };
+ async function removeCamera(camera){
+  if(busy||loading||!state.ready)return;
+  if(dirty){status('編集中の設定を保存またはキャンセルしてください。',true);return}
+  const confirmation=window.prompt(
+   '「'+camera+'」の空フォルダ・位置・通知先設定・全ユーザーの閲覧権限から、このカメラを削除します。再受信すると未登録欄に戻ります。\n確認のためカメラIDを入力してください。');
+  if(confirmation===null)return;
+  if(confirmation!==camera){status('カメラIDが一致しないため中止しました。',true);return}
+  try{
+   setBusy(true);
+   await api('/api/config/camera_folder/'+encodeURIComponent(camera),'DELETE',{confirmation});
+   $('form').hidden=true;
+   editing=null;
+   pendingRegistration=null;
+   await fetchConfig();
+   setBusy(false);
+   await load();
+   if(state.ready)status(camera+' の削除が完了しました。');
+  }catch(error){status(error.message,true)}
+  finally{setBusy(false)}
+ }
  async function unregister(source,id){
   if(busy||!discard()||!confirm('「'+id+'」の登録を解除しますか？画像は削除しません。今後の受信は送信元IDで保存されます。'))return;
   try{setBusy(true);const mapping=await api('/api/config/mapping');if(mapping[source]!==id)throw Error('登録内容が変更されています。一覧を更新してください');delete mapping[source];await api('/api/config/mapping','POST',mapping);

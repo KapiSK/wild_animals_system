@@ -34,7 +34,7 @@ class Location(BaseModel):
 class Locations:
     def __init__(self, root):
         self.root = Path(root)
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
 
     def path(self, camera):
         return self.root / (Observations.valid_id(camera) + '.json')
@@ -107,10 +107,11 @@ def install_map_routes(app, metadata_dir, available_cameras, verify_credentials,
     @app.put('/api/camera-map/{camera}')
     def save_location(camera: str, value: Location, principal=Depends(verify_admin)):
         Observations.valid_id(camera)
-        if camera not in known_cameras():
-            raise HTTPException(404, 'カメラを先に登録してください')
         try:
-            locations.save(camera, value)
+            with locations.lock:
+                if camera not in known_cameras():
+                    raise HTTPException(404, 'カメラを先に登録してください')
+                locations.save(camera, value)
         except OSError:
             raise HTTPException(500, '保存できません。サーバーの書き込み権限を確認してください。') from None
         return {'status': 'ok'}

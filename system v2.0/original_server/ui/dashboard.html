@@ -23,8 +23,20 @@
 </div>
 <details><summary>統計の定義と読み方</summary><p>初期表示は対策グループ別です。ニホンジカとシカ科は「シカ類」、クマ科の判定は「クマ類」にまとめます。種別へ切り替えると、科までの判定は種未特定として扱います。科の信頼度を種の信頼度には転用しません。一覧は集計単位によらず対策グループを表示します。</p><p>画像枚数や個体数ではなく、カメラごとの撮影イベントを1件として集計します。同じ個体が別イベントに映る場合があります。複数種を記録したイベントは各種に1件ずつ含まれます。</p><p>MegaDetectorの「animal」検出は動物種の識別ではありません。SpeciesNetのAI推定と管理者が確認した種名を区別します。手動記録を優先し、「手動確認を解除」でAI推定に戻せます。「動物なし」は動物観測数から除外し、「種不明」はAIの種名を採用しません。AI推定には分類時の地域設定が適用されます。スコアは正解率を保証しません。検出のないイベントにも、画像を確認して種名を記録できます。</p><p>日時には既存メタデータの cycle_time を使い、タイムゾーンのない日時はJSTと解釈します。端末の撮影時刻と一致するとは限りません。日時不明の記録は時間別グラフと期間指定の集計から除外されます。地点はカメラIDです。</p><p>カメラの稼働時間による補正は行っていないため、観測数だけで生息密度や活動頻度は判断できません。読み込めないメタデータは集計から除外し、件数を表示します。</p><p>通知の「送信処理完了」はSMTPへの送信処理が完了した状態です。受信者のメール到着を保証するものではありません。過去の通知記録がない場合は「記録なし」と表示します。</p></details>
 <details class="panel"><summary>対策グループの集計ルール</summary><p>シカ科はシカ類、クマ科はクマ類、イノシシ科はイノシシ類、オナガザル科はサル類、リス科はリス類として集計します。同じイベント内の同じグループは、画像や検出枠が複数あっても1件です。複数グループが写るイベントは各グループに1件ずつ入るため、合計はイベント数と一致しないことがあります。</p><p>サル類という表示だけではニホンザルと確定していません。イヌ科などグループを絞れない結果は「詳細不明」として区別します。犬・猫の判定から飼育個体か野生化個体かは判断できません。元の種名・科・スコアは画像の分類詳細で確認できます。表示ルールv2は過去結果にも適用しますが、推論時の採用閾値と手動確認の優先は変わりません。</p></details>
+<section id="purge-panel" class="panel" hidden>
+  <h2>カメラの観測記録を削除</h2>
+  <p>上の「地点（カメラ）」を選択して絞り込んでから、削除範囲を指定してください。</p>
+  <button id="preview-purge" disabled>削除対象を確認</button>
+</section>
 </main>
+<script src="/ui-assets/camera_purge.js"></script>
 <dialog id="editor" aria-labelledby="editor-title"><form id="edit-form"><h2 id="editor-title">画像を確認して記録</h2><p id="edit-context"></p><div class="review-layout"><div class="review-images"><img id="review-image" alt="確認対象の画像"><div id="review-thumbs" class="review-thumbs"></div><a id="review-image-link" target="_blank" rel="noopener" class="review-image-link">画像・動画の詳細を開く</a><div id="review-predictions"></div></div><div><label>確認結果<select id="edit-result"><option value="species">種名を確認した</option><option value="no_animal">動物なし（誤検出）</option><option value="unknown">動物はいるが種不明</option><option value="auto">手動確認を解除してAI判定に戻す</option></select></label><label id="species-field">動物種（複数の場合はカンマ区切り）<input id="edit-species" maxlength="500" placeholder="例：ニホンジカ, イノシシ"></label><div class="species-shortcuts" id="species-shortcuts"></div><label>観測メモ<textarea id="edit-note" maxlength="1000" rows="3"></textarea></label><p class="subtitle">確認済みの記録を統計に優先します。「動物なし」は動物観測数から除外します。</p></div></div><p id="edit-error" role="alert"></p><div class="actions"><button type="button" id="cancel">キャンセル</button><button class="primary" type="submit" id="save">記録を保存</button></div></form></dialog>
+<dialog id="history" aria-labelledby="history-title" style="overflow-wrap:anywhere">
+  <form method="dialog" style="float:right"><button autofocus>閉じる</button></form>
+  <h2 id="history-title">修正履歴</h2>
+  <div id="history-content" aria-live="polite"></div>
+  <p><a id="history-json" target="_blank" rel="noopener">元のJSONを開く</a></p>
+</dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), form=$('filters');
@@ -37,7 +49,12 @@ let page=1, current=new URLSearchParams(location.search), controller, activeEven
 function element(tag,text,className){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el}
 function bars(id,rows){const target=$(id);target.replaceChildren();if(!rows.length||!rows.some(r=>r.count)){target.append(element('p','対象の動物観測データがありません。','empty'));return}const max=Math.max(...rows.map(r=>r.count),1);rows.forEach(row=>{const line=element('div',undefined,'bar-row'),track=element('div',undefined,'track'),fill=element('div',undefined,'fill');fill.style.width=(row.count/max*100)+'%';track.append(fill);line.append(element('span',row.label),track,element('strong',row.count.toLocaleString()));target.append(line)})}
 function options(name,values){const select=form.elements[name],value=current.get(name)||'';select.replaceChildren(new Option(name==='camera'?'すべての地点':'すべての分類',''));values.forEach(v=>select.add(new Option(v,v)));if(value&&!values.includes(value))select.add(new Option(value,value));select.value=value}
-function render(data){currentData=data;$('admin').hidden=data.viewer.role!=='admin';options('camera',data.options.cameras);options('species',data.options.species);form.elements.include_ai.value=current.get('include_ai')||'true';form.elements.grouping.value=data.grouping||'group';form.elements.data_scope.value=data.data_scope||'production';$('breakdown-title').textContent=data.grouping==='species'?'動物種の内訳':'対策グループの内訳';const s=data.summary;$('animal-count').textContent=s.animal_events.toLocaleString();$('total-count').textContent=`全 ${s.events.toLocaleString()} イベント中`;$('species-count').textContent=s.species;$('camera-count').textContent=s.cameras;$('pending-count').textContent=s.unclassified;bars('species-chart',data.species);bars('camera-chart',data.cameras);bars('daily-chart',data.daily);bars('weekday-chart',data.weekdays);
+function render(data){
+ $('purge-panel').hidden=data.viewer.role!=='admin';
+ const camera=current.get('camera');
+ $('preview-purge').disabled=!camera||!data.options.cameras.includes(camera);
+ $('preview-purge').textContent=camera?camera+' の削除対象を確認':'削除対象を確認';
+currentData=data;$('admin').hidden=data.viewer.role!=='admin';options('camera',data.options.cameras);options('species',data.options.species);form.elements.include_ai.value=current.get('include_ai')||'true';form.elements.grouping.value=data.grouping||'group';form.elements.data_scope.value=data.data_scope||'production';$('breakdown-title').textContent=data.grouping==='species'?'動物種の内訳':'対策グループの内訳';const s=data.summary;$('animal-count').textContent=s.animal_events.toLocaleString();$('total-count').textContent=`全 ${s.events.toLocaleString()} イベント中`;$('species-count').textContent=s.species;$('camera-count').textContent=s.cameras;$('pending-count').textContent=s.unclassified;bars('species-chart',data.species);bars('camera-chart',data.cameras);bars('daily-chart',data.daily);bars('weekday-chart',data.weekdays);
  const hours=$('hour-chart');hours.replaceChildren();const max=Math.max(...data.hourly.map(r=>r.count),1);data.hourly.forEach((row,i)=>{const item=element('div',undefined,'hist-item'),column=element('div',undefined,'column');column.style.height=(row.count/max*135)+'px';item.title=`${row.label}：${row.count} 件`;item.append(element('b',row.count),column,element('span',i));hours.append(item)});
  const body=$('events');body.replaceChildren();data.events.forEach(row=>{
  const card=element('article',undefined,'event-card'), detail='/event/'+encodeURIComponent(row.camera_id)+'/'+encodeURIComponent(row.event_id);
@@ -48,12 +65,75 @@ function render(data){currentData=data;$('admin').hidden=data.viewer.role!=='adm
  const flow=element('div',undefined,'pipeline');flow.append(element('span',row.receipt_state==='complete'?'画像：3枚受領':row.receipt_state==='partial'?'画像：一部受領':'画像：受領枚数不明'),element('span','検出：集計済み'),element('span','分類：'+(classificationLabels[row.classification_state]||'未実施'),row.classification_state==='error'?'problem':''),element('span','通知：'+(notificationLabels[row.notification_state]||'記録なし'),row.notification_state==='retry'?'problem':''));content.append(flow);
  if(row.reviewed){content.append(element('strong','人手修正済み'));content.append(element('p','修正者：'+(row.reviewed_by||'記録なし')+' / '+(row.reviewed_at?new Date(row.reviewed_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'（日本時間）':'日時記録なし'),'subtitle'));content.append(element('p','AIの採用結果：'+((row.ai_groups||[]).join('、')||'未分類'),'subtitle'));}
  if(row.note)content.append(element('p',row.note));appendPredictions(content,row);
- const actions=element('div',undefined,'actions'),link=element('a','画像・動画');link.href=detail;actions.append(link);if(data.viewer.role==='admin'){const edit=element('button',row.reviewed?'確認内容を編集':'画像を見て確認');edit.onclick=()=>openEditor(row);actions.append(edit);if(row.review_count){const audit=element('a','????????AI?JSON?');audit.href='/api/observations/'+encodeURIComponent(row.camera_id)+'/'+encodeURIComponent(row.event_id)+'/history';audit.target='_blank';audit.rel='noopener';actions.append(audit)}}content.append(actions);card.append(content);body.append(card);
+ const actions=element('div',undefined,'actions'),link=element('a','画像・動画');
+ link.href=detail;
+ actions.append(link);
+ if(data.viewer.role==='admin'){
+   const edit=element('button',row.reviewed?'確認内容を編集':'画像を見て確認');
+   edit.onclick=()=>openEditor(row);
+   actions.append(edit);
+   if(row.review_count){
+     const audit=element('button','修正履歴を見る');
+     audit.onclick=()=>openHistory(row);
+     actions.append(audit);
+   }
+ }
+ content.append(actions);card.append(content);body.append(card);
  });
  $('empty').hidden=data.total!==0;$('prev').disabled=page<=1;$('next').disabled=page*24>=data.total;$('page-info').textContent=`${page} / ${Math.max(1,Math.ceil(data.total/24))} ページ（${data.total} 件）`;$('export').href='/api/statistics/export?'+current.toString();$('status').className='';$('status').textContent=`${data.viewer.username} · 更新 ${new Date().toLocaleTimeString('ja-JP')} · AI推定採用 ${s.ai_events} 件 · 日時不明 ${s.unknown_time} 件 · 読み込み対象外 ${data.skipped} 件 · 分類状態：${Object.entries(data.classification_counts||{}).map(([key,n])=>(classificationLabels[key]||key)+' '+n+'件').join(' / ')}`;}
 async function load(background=false){if(background&&(loading||filtersDirty||document.hidden||$('editor').open||form.contains(document.activeElement)||$('events').contains(document.activeElement)||$('events').querySelector('details[open]')))return;loading=true;if(!current.has('grouping'))current.set('grouping','group');if(controller)controller.abort();const own=new AbortController();controller=own;$('results').setAttribute('aria-busy','true');$('status').textContent='観測データを読み込んでいます…';try{const params=new URLSearchParams(current);params.set('page',page);const response=await fetch('/api/statistics?'+params,{signal:own.signal});if(response.status===401){location.href='/login';return}if(!response.ok){let message='データを取得できませんでした。再度お試しください。';try{const error=await response.json();if(typeof error.detail==='string')message=error.detail}catch{}throw new Error(message)}render(await response.json());history.replaceState(null,'','/dashboard'+(current.size?'?'+current:''));}catch(error){if(error.name!=='AbortError'){$('status').className='error';$('status').textContent=error.message+' 表示中の数値は更新されていません。'}}finally{if(controller===own){loading=false;$('results').setAttribute('aria-busy','false')}}}
 form.elements.grouping.addEventListener('change',()=>{form.elements.species.value=''});
 form.addEventListener('submit',event=>{event.preventDefault();const start=form.elements.start.value,end=form.elements.end.value;if(start&&end&&start>end){$('status').className='error';$('status').textContent='開始日は終了日以前にしてください。';return}filtersDirty=false;current=new URLSearchParams();new FormData(form).forEach((value,key)=>{if(value)current.set(key,value)});page=1;load()});$('reset').onclick=()=>{form.reset();filtersDirty=false;current=new URLSearchParams();page=1;load()};$('refresh').onclick=()=>load();$('prev').onclick=()=>{page--;load()};$('next').onclick=()=>{page++;load()};
+form.addEventListener('change',()=>{$('preview-purge').disabled=true});
+$('preview-purge').onclick=()=>{
+ const camera=current.get('camera');
+ if(!camera||currentData.viewer.role!=='admin')return;
+ window.openCameraPurge(camera,async()=>{
+   page=1;
+   current.delete('camera');
+   await load();
+ });
+};
+async function openHistory(row){
+ const dialog=$('history'), content=$('history-content');
+ const url='/api/observations/'+encodeURIComponent(row.camera_id)+'/'+encodeURIComponent(row.event_id)+'/history';
+ $('history-title').textContent='修正履歴 · '+row.camera_id+' / '+row.event_id;
+ $('history-json').href=url;
+ content.replaceChildren(element('p','履歴を読み込んでいます…'));
+ const request=new AbortController();
+ dialog.onclose=()=>request.abort();
+ dialog.showModal();
+ dialog.scrollTop=0;
+ try{
+   const response=await fetch(url,{signal:request.signal,cache:'no-store'});
+   if(!response.ok)throw new Error();
+   const data=await response.json();
+   if(request.signal.aborted)return;
+   const entries=[...(data.history||[])].reverse();
+   const labels={auto:'AI判定に戻す',no_animal:'動物なし',unknown:'判別不能',species:'種名を確認'};
+   content.replaceChildren(element('p',entries.length?'全'+entries.length+'件 · 新しい順（日本時間）':'修正履歴はありません。','subtitle'));
+   entries.forEach((entry,index)=>{
+     const item=element('section');
+     const result=entry.review_status==='species' && entry.species?.length
+       ? entry.species.join('、') : labels[entry.review_status]||entry.review_status||'判定記録なし';
+     const date=new Date(entry.updated_at);
+     const time=entry.updated_at && Number.isFinite(date.getTime())
+       ? date.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}) : '日時記録なし';
+     item.append(element('h3',(index===0?'最新 · ':'')+result),
+                 element('p',time+' / '+(entry.updated_by||'修正者の記録なし'),'subtitle'));
+     if(entry.note){
+       const note=element('p',entry.note);
+       note.style.whiteSpace='pre-wrap';
+       item.append(note);
+     }
+     content.append(item,element('hr'));
+   });
+   content.append(element('h3','初回の人手確認前のAI推論結果'));
+   appendPredictions(content,{speciesnet:data.original_inference});
+ }catch(error){
+   if(!request.signal.aborted)content.replaceChildren(element('p','履歴を取得できませんでした。ログイン状態と管理者権限を確認してください。','error'));
+ }
+}
 function appendPredictions(target,row){
  const entries=Object.entries(row.speciesnet||{});
  if(!entries.length){target.append(element('div','AI分類：未実施','subtitle'));return}

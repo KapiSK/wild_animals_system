@@ -3,12 +3,17 @@ import io
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from original_server.observations import Annotation, Observations, install_observation_routes
+from original_server.camera_purge import install_camera_purge, install_camera_removal
+from original_server.camera_map import Locations
+from original_server.species_backfill import Backfill
+from pipeline_common import Store
 
 
 class ObservationTests(unittest.TestCase):
@@ -54,7 +59,15 @@ class ObservationTests(unittest.TestCase):
         def optional(request, credentials):
             return principal(request) if request.headers.get("x-test-role") else None
 
-        install_observation_routes(app, self.metadata, principal, admin, lambda: None, optional)
+        observations = install_observation_routes(app, self.metadata, principal, admin, lambda: None, optional)
+        self.pipeline = Store(self.root / 'pipeline.sqlite3')
+        raw = self.root / 'raw'
+        install_camera_purge(app, admin, observations, self.pipeline, Backfill(self.metadata, raw, self.pipeline),
+                             raw, self.root / 'processed', self.root / 'videos', lambda camera: None,
+                             lambda: False, lambda name: Path(name).stem)
+        install_camera_removal(app, admin, observations, self.pipeline, Locations(self.root / 'locations'),
+                               [raw, self.root / 'processed', self.root / 'videos'], self.root / 'mapping',
+                               self.root / 'alerts', self.root / 'access', lambda camera: None, lambda: False)
         self.client = TestClient(app)
         self.headers = {"x-test-role": "admin"}
 
@@ -72,12 +85,128 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_remove_unregistered_camera_only_when_empty(self):
+        def remove(camera='OLD', role='admin', confirmation='OLD'):
+            return self.client.request('DELETE', '/api/config/camera_folder/' + camera,
+                                       headers={'x-test-role': role}, json={'confirmation': confirmation})
+
+        self.assertEqual(remove(role='user').status_code, 403)
+        self.assertEqual(remove(confirmation='wrong').status_code, 400)
+        self.assertEqual(remove('A', confirmation='A').status_code, 409)
+        mapping = self.root / 'mapping'
+        mapping.write_text('{"MAC":"OLD"}')
+        self.assertEqual(remove().status_code, 409)
+        self.assertEqual(remove('MAC', confirmation='MAC').status_code, 409)
+        mapping.write_text('{}')
+        folders = ['raw', 'processed', 'videos', 'event_metadata', 'speciesnet_results', 'observation_annotations']
+        for folder in folders:
+            (self.root / folder / 'OLD' / 'empty').mkdir(parents=True)
+        (self.root / 'locations').mkdir()
+        location = self.root / 'locations/OLD.json'
+        location.write_text('{}')
+        alerts = self.root / 'alerts'
+        alerts.write_text('{"OLD":"list","B":"list"}')
+        access = self.root / 'access'
+        access.write_text('{"users":{"x":{"password":"keep","allowed_cameras":["OLD","B"]}}}')
+        image = self.root / 'raw/OLD/test.jpg'
+        image.write_bytes(b'image')
+        self.assertEqual(remove().status_code, 409)
+        self.assertTrue(image.exists())
+        self.assertTrue(location.exists())
+        image.unlink()
+        self.assertEqual(remove().status_code, 200)
+        self.assertFalse(location.exists())
+        self.assertTrue(all(not (self.root / folder / 'OLD').exists() for folder in folders))
+        self.assertEqual(json.loads(alerts.read_text()), {'B':'list'})
+        self.assertEqual(json.loads(access.read_text())['users']['x'], {'password':'keep','allowed_cameras':['B']})
+        self.assertEqual(remove().status_code, 200)
+
     def test_counts_events_not_frames_and_excludes_people(self):
         data = self.get()
         self.assertEqual(data["summary"]["events"], 4)
         self.assertEqual(data["summary"]["animal_events"], 3)
         self.assertEqual(data["summary"]["unknown_time"], 1)
         self.assertEqual(sum(r["count"] for r in data["hourly"]), 2)
+
+    def test_remove_only_explicit_tests_and_refresh_statistics(self):
+        self.event('A', 'trial', '2026/11/01 03:15:00', ['animal'], is_test=True,
+                   include_in_statistics=True, images=['A/frame.jpg', 'A/a'])
+        self.event('B', 'trial', '2026/11/01 03:15:00', ['animal'], is_test=True)
+        files = ['raw/A/frame.jpg', 'processed/A/frame.jpg', 'videos/A/trial.mp4',
+                 'speciesnet_results/A/trial/result.json', 'observation_annotations/A/trial.json']
+        for name in files + ['raw/A/a']:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('{"filename":"frame.jpg","result":{"status":"ok","detections":[]}}'
+                            if name.startswith('speciesnet_results/') else '{}')
+        url = '/api/admin/test-events/A'
+        preview = self.client.get(url, headers=self.headers).json()
+        self.assertEqual(preview['counts']['statistics'], 1)
+        self.assertEqual(self.get()['summary']['events'], 5)
+        def remove(role='admin'):
+            return self.client.request('DELETE', url, json={'camera':'A', 'revision':preview['revision']},
+                                       headers={'x-test-role':role})
+        self.assertEqual(remove('user').status_code, 403)
+        (self.root / files[0]).write_text('changed')
+        self.assertEqual(remove().status_code, 409)
+        preview = self.client.get(url, headers=self.headers).json()
+        self.pipeline.enqueue('job', 'species', {'camera_id':'A', 'event_id':'trial'})
+        self.assertEqual(remove().status_code, 409)
+        self.pipeline.complete(self.pipeline.claim('species'))
+        self.assertEqual(remove().status_code, 200)
+        self.assertEqual(self.get()['summary']['events'], 4)
+        self.assertEqual(self.get('?data_scope=test')['summary']['events'], 1)
+        self.assertTrue((self.root / 'raw/A/a').exists())
+        self.assertFalse(any((self.root / f).exists() for f in files))
+        self.assertEqual(remove().status_code, 404)
+
+    def test_legacy_period_and_all_are_separate_confirmations(self):
+        base = '/api/admin/test-events/A'
+        day = base + '?scope=period&start=2026-11-02&end=2026-11-02'
+        all_dates = base + '?scope=all'
+        self.assertEqual(self.client.get(base, headers=self.headers).status_code, 404)
+        for query in ('?scope=period', '?scope=period&start=2026-11-03&end=2026-11-02',
+                      '?scope=all&start=2026-11-01'):
+            self.assertEqual(self.client.get(base + query, headers=self.headers).status_code, 400)
+        preview = self.client.get(day, headers=self.headers).json()
+        self.assertEqual(preview['counts']['events'], 1)
+        self.assertEqual(preview['counts']['regular'], 1)
+        self.assertEqual(preview['counts']['skipped_undated'], 1)
+        body = {'camera': 'A', 'revision': preview['revision']}
+        self.assertEqual(self.client.request('DELETE', all_dates, headers=self.headers, json=body).status_code, 409)
+        self.assertEqual(self.client.request('DELETE', day, headers=self.headers, json=body).status_code, 200)
+        self.assertFalse((self.metadata / 'A/two.json').exists())  # 16:00 UTC is next day in Japan.
+        self.assertTrue((self.metadata / 'A/three.json').exists())
+        preview = self.client.get(all_dates, headers=self.headers).json()
+        self.assertEqual(preview['counts']['undated'], 1)
+        body['revision'] = preview['revision']
+        self.assertEqual(self.client.request('DELETE', all_dates, headers=self.headers, json=body).status_code, 200)
+        self.assertEqual(self.get()['summary']['events'], 1)
+        self.assertTrue((self.metadata / 'B/one.json').exists())
+
+    def test_failed_test_purge_restores_files_and_job(self):
+        import os
+        self.event('A', 'trial', '2026/11/01 03:15:00', [], is_test=True, images=['frame.jpg'])
+        raw = self.root / 'raw/A/frame.jpg'
+        raw.parent.mkdir(parents=True)
+        raw.write_bytes(b'image')
+        self.pipeline.enqueue('job', 'species', {'camera_id':'A', 'event_id':'trial'})
+        self.pipeline.complete(self.pipeline.claim('species'))
+        url = '/api/admin/test-events/A'
+        revision = self.client.get(url, headers=self.headers).json()['revision']
+        replace = os.replace
+
+        def fail_on_image(source, destination):
+            if source == raw:
+                raise OSError('unavailable')
+            replace(source, destination)
+
+        with patch('original_server.camera_purge.os.replace', side_effect=fail_on_image):
+            with self.assertRaises(OSError):
+                self.client.request('DELETE', url, headers=self.headers, json={'camera':'A', 'revision':revision})
+        self.assertTrue((self.metadata / 'A/trial.json').is_file())
+        self.assertTrue(raw.is_file())
+        self.assertIsNotNone(self.pipeline.job('job'))
 
     def test_test_data_scope_and_explicit_statistics_opt_in(self):
         self.event('A', 'test', '2026/11/01 03:15:00', ['animal'], is_test=True,

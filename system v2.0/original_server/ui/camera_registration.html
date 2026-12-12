@@ -4,6 +4,7 @@
  <p id="camera-registration-status" role="status" aria-live="polite">読み込み中…</p>
  <div class="setup-actions"><button type="button" id="camera-new">カメラを追加</button><button type="button" id="camera-reload">一覧を更新</button></div>
  <h3>未登録のカメラ</h3><p class="setup-help">既存IDを維持してまとめて登録できます。名前・位置は登録後の「設定を編集」で設定してください。IDに使えない文字を含む場合は個別登録してください。</p><button type="button" id="camera-bulk">選択したカメラを既存IDで登録</button><div id="camera-discovered" class="setup-grid"></div>
+ <p class="setup-help">未登録欄から消すには、観測記録をすべて削除した後に「カメラを完全削除」を選びます。空フォルダ・位置・通知先設定・閲覧権限を削除します。再受信すると未登録欄に戻ります。</p>
  <form id="camera-form" hidden>
   <fieldset id="camera-fields" class="setup-fields">
    <h3 id="camera-form-title">カメラを登録</h3>
@@ -27,4 +28,5 @@
 </section>
 <link rel="stylesheet" href="/map-assets/leaflet.css">
 <script src="/map-assets/leaflet.js" defer></script>
+<script src="/ui-assets/camera_purge.js" defer></script>
 <script src="/ui-assets/camera_registration.js" defer></script>

@@ -174,11 +174,11 @@ class Observations:
 
     def save(self, camera, event, value, username):
         destination = self.annotation_path(camera, event)
-        if not (self.metadata_dir / camera / (event + ".json")).is_file():
-            raise HTTPException(404, "Event not found")
         data = value.model_dump()
         data.update(updated_by=username, updated_at=datetime.now(JST).isoformat())
         with self.lock:
+            if not (self.metadata_dir / camera / (event + ".json")).is_file():
+                raise HTTPException(404, "Event not found")
             previous = json.loads(destination.read_text(encoding='utf-8')) if destination.exists() else {}
             history = list(previous.get('history', []))
             if previous and not history:
@@ -334,3 +334,5 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
     def annotate(camera: str, event: str, value: Annotation, principal=Depends(verify_admin)):
         store.save(camera, event, value, principal.get("username", ""))
         return {"status": "ok"}
+
+    return store

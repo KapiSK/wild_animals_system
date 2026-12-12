@@ -1359,7 +1359,7 @@ async def notify_cloud_cycle(payload):
 async def startup_event():
     init_server_sequence()
     _delivery_tasks.extend([
-        asyncio.create_task(run_startup_maintenance()),
+        asyncio.create_task(run_startup_maintenance(), name='startup-maintenance'),
         asyncio.create_task(worker(delivery_store, 'infer', infer_received_image)),
         asyncio.create_task(worker(delivery_store, 'aggregate', aggregate_cloud_cycle)),
         asyncio.create_task(worker(delivery_store, 'notify', notify_cloud_cycle)),
@@ -2401,24 +2401,6 @@ async def get_unmapped_cameras(admin: dict = Depends(verify_admin)):
                             unmapped.append(folder)
     return {"status": "ok", "unmapped": unmapped}
 
-@app.delete("/api/config/camera_folder/{folder_name}")
-async def delete_camera_folder(folder_name: str, admin: dict = Depends(verify_admin)):
-    """Delete an unmapped camera folder and all its images from both upload and processed dirs."""
-    try:
-        deleted = []
-        for base_dir in [UPLOAD_DIR, PROCESSED_DIR]:
-            target = os.path.join(base_dir, folder_name)
-            if os.path.exists(target) and os.path.isdir(target):
-                shutil.rmtree(target)
-                deleted.append(target)
-        if deleted:
-            logger.info(f"Deleted camera folders: {deleted}")
-            return {"status": "ok", "deleted": deleted}
-        else:
-            return {"status": "not_found", "message": f"No folder named '{folder_name}' found."}
-    except Exception as e:
-        logger.error(f"Failed to delete camera folder '{folder_name}': {e}")
-        return {"status": "error", "message": str(e)}
 
 @app.get("/api/config/mapping")
 async def get_mapping(admin: dict = Depends(verify_admin)):
@@ -4855,8 +4837,9 @@ try:
 except ImportError:
     from observations import install_observation_routes
 
-install_observation_routes(app, EVENT_METADATA_DIR, verify_credentials, verify_admin,
-                           security, get_optional_principal, notification_job=delivery_store.job)
+observations = install_observation_routes(
+    app, EVENT_METADATA_DIR, verify_credentials, verify_admin, security,
+    get_optional_principal, notification_job=delivery_store.job)
 
 try:
     from .runtime_settings import install_settings_routes
@@ -4868,11 +4851,34 @@ try:
     from .camera_map import install_map_routes
 except ImportError:
     from camera_map import install_map_routes
-install_map_routes(app, EVENT_METADATA_DIR, get_available_camera_ids, verify_credentials,
-                   verify_admin, security, get_optional_principal)
+camera_locations = install_map_routes(app, EVENT_METADATA_DIR, get_available_camera_ids, verify_credentials,
+                                      verify_admin, security, get_optional_principal)
 
 from original_server.species_backfill import install_backfill_routes
-install_backfill_routes(app, EVENT_METADATA_DIR, UPLOAD_DIR, delivery_store, verify_admin)
+backfill = install_backfill_routes(app, EVENT_METADATA_DIR, UPLOAD_DIR, delivery_store, verify_admin)
+
+from original_server.camera_purge import install_camera_purge, install_camera_removal
+
+
+def clear_camera_cache(camera):
+    _DIR_LIST_CACHE.clear()
+    _VIDEO_LIST_CACHE.pop(camera, None)
+    for key in list(_EVENT_METADATA_CACHE):
+        if key.startswith(camera + '/'):
+            _EVENT_METADATA_CACHE.pop(key, None)
+
+
+def maintenance_running():
+    return any(task.get_name() == 'startup-maintenance' and not task.done() for task in _delivery_tasks)
+
+
+install_camera_purge(app, verify_admin, observations, delivery_store, backfill,
+                     UPLOAD_DIR, PROCESSED_DIR, VIDEO_DIR, clear_camera_cache,
+                     maintenance_running, extract_event_id_from_video_filename)
+
+install_camera_removal(app, verify_admin, observations, delivery_store, camera_locations,
+                       [UPLOAD_DIR, PROCESSED_DIR, VIDEO_DIR], MAC_MAPPING_FILE,
+                       CAMERA_ALERT_FILE, USER_ACCESS_FILE, clear_camera_cache, maintenance_running)
 
 from original_server.integration_check import install_integration_routes
 install_integration_routes(app, {'元画像': UPLOAD_DIR, '処理画像': PROCESSED_DIR,

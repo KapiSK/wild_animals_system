@@ -34,8 +34,15 @@ async function load(failMap=false, failPermissionEditor=false) {
     renderNewUserCameraOptions(){},
     document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:selector=>selector==='.camera-bulk-choice:checked'?get.selected:[]},
     CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail}},
-    window:{addEventListener(){},dispatchEvent(event){get.events.push(event)}},
+    fetchConfig:async()=>{},
+    window:{prompt:()=>get.answer,addEventListener(){},dispatchEvent(event){get.events.push(event)},
+      openCameraPurge(camera,refresh){get.purge={camera,refresh}}},
     fetch:async (url,options={})=>{
+      if(options.method==='DELETE'){
+        get.saved.push({url,...JSON.parse(options.body)});
+        endpoints['/api/config/available_cameras'].camera_ids=['CAM_001'];
+        return {ok:true,json:async()=>({status:'ok'})};
+      }
       if(failMap&&url==='/api/camera-map')throw Error('map unavailable');
       if(options.method==='POST'){get.saved.push(JSON.parse(options.body));endpoints[url]=JSON.parse(options.body);return {ok:true,json:async()=>({status:'ok'})}}
       return {ok:true,json:async()=>endpoints[url]};
@@ -69,6 +76,29 @@ test('historical classification shortcut uses storage camera ID',async()=>{
   actions.children.find(c=>c.text==='過去画像を分類').onclick();
   assert.equal(get.events[0].type,'species-backfill-camera');
   assert.equal(get.events[0].detail.camera,'CAM_001');
+});
+test('purge opens for the storage ID without changing registration',async()=>{
+  const get=await load();
+  for(const [list,id] of [['camera-registered','CAM_001'],['camera-discovered','historical_camera']]){
+    const actions=get(list).children[0].children.at(-1);
+    actions.children.find(c=>c.text==='観測記録を削除').onclick();
+    assert.equal(get.purge.camera,id);
+    await get.purge.refresh();
+    assert.equal(get.saved.length,0);
+  }
+});
+test('only unregistered cameras offer removal and require exact confirmation',async()=>{
+  const get=await load();
+  assert.doesNotMatch(get('camera-registered').text,/カメラを完全削除/);
+  const actions=get('camera-discovered').children[0].children.at(-1);
+  const remove=actions.children.find(c=>c.text==='カメラを完全削除');
+  get.answer='wrong';
+  await remove.onclick();
+  assert.equal(get.saved.length,0);
+  get.answer='historical_camera';
+  await remove.onclick();
+  assert.deepEqual(get.saved,[{url:'/api/config/camera_folder/historical_camera',confirmation:get.answer}]);
+  assert.doesNotMatch(get('camera-discovered').text,/historical_camera/);
 });
 test('bulk registration preserves existing mappings and selected camera ID',async()=>{
   const get=await load();
