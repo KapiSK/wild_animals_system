@@ -126,7 +126,7 @@ def inspect(args):
     if args.role == 'cloud' and not (new / 'video_receipts.py').is_file():
         raise ValueError('Required cloud video_receipts.py is missing.')
     for path in (new / entry, new / 'requirements.txt', old / entry, old / '.env',
-                 new.parents[1] / 'pipeline_common.py', new.parents[1] / 'transfer_receiver.py',
+                 new.parents[1] / 'pipeline_common.py', new.parents[1] / 'node_health.py', new.parents[1] / 'transfer_receiver.py',
                  new.parents[1] / 'transfer_protocol.py', new.parents[1] / 'file_transfer.py'):
         if not path.is_file():
             raise ValueError(f'Required file missing: {path}. Preserve the old deployment before updating Git.')

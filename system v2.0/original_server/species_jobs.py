@@ -44,11 +44,15 @@ def result_directory(metadata_dir, camera, event):
     return Path(metadata_dir).parent / 'speciesnet_results' / safe_id(camera) / safe_id(event)
 
 
-def read_results(metadata_dir, camera, event):
-    results = {}
+def read_results(metadata_dir, camera, event, initial=None):
+    results = dict(initial or {})
     for path in result_directory(metadata_dir, camera, event).glob('*.json'):
         data = json.loads(path.read_text(encoding='utf-8'))
         results[data['filename']] = data['result']
+    if initial and accepted(results):
+        for name, result in results.items():
+            if result.get('representative_only') and result.get('status') == 'pending':
+                results[name] = {'status': 'skipped', 'detections': []}
     return results
 
 
@@ -76,20 +80,75 @@ def write_result(metadata_dir, payload, result):
             temporary.unlink(missing_ok=True)
 
 
-def enqueue_classification(store, camera, event, image_path, result):
+def animal_score(result):
+    return max((float(d.get('conf', 0)) for d in result.get('detections', [])
+                if str(d.get('label', '')).lower() == 'animal' or
+                (not d.get('label') and str(d.get('category')) == '0')), default=None)
+
+
+def accepted(results):
+    return any(d.get('accepted') for r in results.values() if r.get('status') == 'ok'
+               for d in r.get('detections', []))
+
+
+def schedule_cycle(store, metadata_dir, cycle, camera, event):
+    """Re-evaluate after aggregation, late frames and durable worker retries."""
+    if not enabled():
+        return
+    path = Path(metadata_dir) / safe_id(camera) / (safe_id(event) + '.json')
+    if not path.is_file():
+        return
+    meta = json.loads(path.read_text(encoding='utf-8'))
+    frames = meta.get('speciesnet', {})
+    results = read_results(metadata_dir, camera, event, frames)
+    if accepted(results):
+        return
+    candidates = []
+    for row in store.images(cycle):
+        result = row['result']
+        if not result or result['filename'] not in frames:
+            continue
+        name = result['filename']
+        previous = results[name]
+        if previous.get('status') in ('ok', 'no_animals') or previous.get('error') == 'source_image_missing':
+            continue
+        score = animal_score(result)
+        if score is not None:
+            candidates.append((score, row))
+    if candidates:
+        # Store.images returns index order, so ties select the earliest frame.
+        _, row = max(candidates, key=lambda pair: pair[0])
+        enqueue_classification(store, camera, event, row['path'], row['result'], cycle)
+
+
+def enqueue_classification(store, camera, event, image_path, result, cycle=None):
     if not enabled() or result.get('speciesnet', {}).get('status') in ('ok', 'no_animals'):
         return
-    animals = [d for d in result.get('detections', [])
-               if str(d.get('label', '')).lower() == 'animal' or
-               (not d.get('label') and str(d.get('category')) == '0')]
-    if not animals:
+    if animal_score(result) is None:
         return
     identity = '\0'.join((camera, event, result['filename']))
     key = 'species:' + hashlib.sha256(identity.encode()).hexdigest()
     store.enqueue(key, 'species', {
         'camera_id': safe_id(camera), 'event_id': safe_id(event),
         'filename': result['filename'], 'path': str(Path(image_path).resolve()),
-        'detections': result.get('detections', [])})
+        'detections': result.get('detections', []),
+        **({'live_cycle': cycle} if cycle else {})})
+
+
+async def consume_species(store, metadata_dir, payload, classifier, legacy_detector):
+    cycle = payload.get('live_cycle')
+    if not cycle:
+        # Explicit historical backfills still classify each requested image.
+        return await classify_job(metadata_dir, payload, classifier, legacy_detector)
+    camera, event = payload['camera_id'], payload['event_id']
+    previous = await asyncio.to_thread(read_results, metadata_dir, camera, event)
+    if accepted(previous):
+        return
+    if previous.get(payload['filename'], {}).get('status') != 'ok':
+        await classify_job(metadata_dir, payload, classifier, legacy_detector)
+    # Queue a separate job before acknowledging this one. MD gets priority
+    # between attempts, and a crash after writing the result is replayable.
+    await asyncio.to_thread(schedule_cycle, store, metadata_dir, cycle, camera, event)
 
 
 async def classify_job(metadata_dir, payload, classifier, legacy_detector=None):

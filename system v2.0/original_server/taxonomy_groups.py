@@ -86,8 +86,7 @@ def event_classification(metadata_dir, camera, event, metadata):
     from pathlib import Path
     from original_server.species_jobs import read_results
     from original_server.observations import Annotation
-    predictions = dict(metadata.get('speciesnet') or {})
-    predictions.update(read_results(metadata_dir, camera, event))
+    predictions = read_results(metadata_dir, camera, event, metadata.get('speciesnet') or {})
     predictions = {key: enrich_result(value) for key, value in predictions.items()}
     groups = accepted_groups(predictions)
     annotation_path = Path(metadata_dir).parent / 'observation_annotations' / camera / (event + '.json')

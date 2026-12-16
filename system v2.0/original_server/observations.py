@@ -133,8 +133,7 @@ class Observations:
                 if not isinstance(labels, list):
                     raise ValueError("Invalid labels")
                 animal = bool(annotation.species) or any(str(label).lower() in ("animal", "animals", "動物") for label in labels)
-                predictions = dict(meta.get("speciesnet") or {})
-                predictions.update(read_results(self.metadata_dir, camera, event))
+                predictions = read_results(self.metadata_dir, camera, event, meta.get("speciesnet") or {})
                 predictions = {key: enrich_result(value) for key, value in predictions.items()}
                 ai_groups = accepted_groups(predictions)
                 groups = manual_groups(annotation.species) if annotation.species else (ai_groups if include_ai else [])
@@ -152,6 +151,7 @@ class Observations:
                              "is_test": bool(meta.get("is_test", False)),
                              "include_in_statistics": meta.get("include_in_statistics", not meta.get("is_test", False)),
                              "send_notification": meta.get("send_notification", True),
+                             "person": "person" in labels, "person_images": list(meta.get("person_scores") or {}),
                              "animal": animal, "species": effective_species or ([UNKNOWN] if animal else []),
                              "species_source": "manual" if reviewed else "ai" if include_ai and (ai_species or ai_groups) else "unknown",
                              "ai_species": ai_species, "speciesnet": predictions,
@@ -188,8 +188,7 @@ class Observations:
                 data['original_inference'] = previous['original_inference']
             else:
                 metadata = json.loads((self.metadata_dir / camera / (event + '.json')).read_text(encoding='utf-8'))
-                predictions = dict(metadata.get('speciesnet') or {})
-                predictions.update(read_results(self.metadata_dir, camera, event))
+                predictions = read_results(self.metadata_dir, camera, event, metadata.get('speciesnet') or {})
                 data['original_inference'] = predictions
             history.append({k: data[k] for k in ('review_status', 'species', 'note', 'updated_by', 'updated_at')})
             data['history'] = history
@@ -289,6 +288,8 @@ def install_observation_routes(app, metadata_dir, verify_credentials, verify_adm
 
     @app.get("/api/statistics")
     def statistics(page: int = Query(1, ge=1), page_size: int = Query(24, ge=1, le=100), result=Depends(query)):
+        from original_server.camera_map import camera_display_names
+        result['camera_names'] = camera_display_names(metadata_dir, result['options']['cameras'])
         result["total"] = len(result["events"])
         result["events"] = result["events"][(page-1)*page_size:page*page_size]
         for row in result['events']:

@@ -15,9 +15,14 @@
    const link=document.createElement('a');link.href=url;link.textContent=label;
    if(key===page||(page==='event'&&key==='gallery'))link.setAttribute('aria-current','page');
    if(key==='admin'){
+    const monitor=document.createElement('a');monitor.href='/monitor';monitor.textContent='稼働監視';
+    if(page==='monitor')monitor.setAttribute('aria-current','page');
+    nav.append(monitor);
     link.id=page==='dashboard'?'admin':'admin-link';
     const previous=document.getElementById(link.id);
     link.hidden=body.dataset.admin!=='true'&&(!previous||previous.hidden);
+    monitor.hidden=link.hidden;
+    new MutationObserver(()=>{monitor.hidden=link.hidden}).observe(link,{attributes:true,attributeFilter:['hidden']});
    }
    if(body.classList.contains('embedded'))link.target='_top';nav.append(link);
   }

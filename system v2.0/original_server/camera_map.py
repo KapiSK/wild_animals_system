@@ -58,6 +58,20 @@ class Locations:
                 Path(name).unlink(missing_ok=True)
 
 
+def camera_display_names(metadata_dir, visible_ids):
+    """Resolve names once per visible camera, including historical events."""
+    locations = Locations(Path(metadata_dir).parent / 'camera_locations')
+    names = {}
+    for camera in set(visible_ids):
+        try:
+            name = locations.read(camera).display_name
+        except (OSError, ValueError, HTTPException):
+            continue
+        if name:
+            names[camera] = name
+    return names
+
+
 def install_map_routes(app, metadata_dir, available_cameras, verify_credentials,
                        verify_admin, security, get_optional_principal):
     metadata = Path(metadata_dir)
@@ -100,7 +114,7 @@ def install_map_routes(app, metadata_dir, available_cameras, verify_credentials,
             row = latest.get(camera)
             cameras.append({'camera_id': camera, **value.model_dump(), 'location_error': location_error,
                 'latest': {key: row[key] for key in ('event_id', 'time', 'is_test', 'species', 'groups', 'species_source',
-                    'classification_state', 'images')} if row else None})
+                    'classification_state', 'images', 'person', 'animal')} if row else None})
         return JSONResponse({'cameras': cameras, 'can_edit': principal.get('role') == 'admin',
                              'skipped_events': skipped}, headers={'Cache-Control': 'no-store'})
 

@@ -15,7 +15,7 @@ RUN_USER=${RUN_USER:-${OLD_USER:-${SUDO_USER:-root}}}
 RUN_GROUP=$(id -gn "$RUN_USER")
 VENV_DIR=${VENV_DIR:-$BASE_DIR/venv-sftp}
 [[ "$STATE_DIR" == /* && -d "$STATE_DIR" && "$VENV_DIR" == /* ]] || exit 1
-for name in pipeline_common.py transfer_protocol.py file_transfer.py; do
+for name in pipeline_common.py node_health.py transfer_protocol.py file_transfer.py; do
     [[ -f "$REPO_DIR/$name" ]] || { echo "Missing $REPO_DIR/$name" >&2; exit 1; }
 done
 [[ -f "$STATE_DIR/.env" ]] || {

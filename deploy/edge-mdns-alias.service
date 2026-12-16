@@ -1,0 +1,18 @@
+[Unit]
+Description=Test camera LAN mDNS alias kd01-rp4.local on eth0
+Wants=avahi-daemon.service network-online.target
+After=avahi-daemon.service network-online.target
+PartOf=avahi-daemon.service
+
+[Service]
+Type=simple
+User=slab
+ExecStart=/usr/bin/python3 /usr/local/libexec/edge-mdns-alias.py
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

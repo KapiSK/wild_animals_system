@@ -25,6 +25,24 @@ from transfer_protocol import IMAGE_HEADERS, VIDEO_HEADERS, LIMITS, ROLE_KINDS, 
 logger = logging.getLogger(__name__)
 
 
+class InvalidTransfer(ValueError):
+    """Malformed input, distinct from a bad response from the local API."""
+
+
+def transfer_signature(ready):
+    result = []
+    for path in (ready, ready.with_suffix('.data')):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            result.append(None)
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError('Not a regular transfer file')
+        result.append((info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(result)
+
+
 @contextlib.contextmanager
 def regular_file(path, limit):
     # On Linux, reject symlinks atomically and never block on an uploaded FIFO.
@@ -35,7 +53,7 @@ def regular_file(path, limit):
     with os.fdopen(fd, 'rb') as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
-            raise ValueError('Invalid uploaded file type/size')
+            raise InvalidTransfer('Invalid uploaded file type/size')
         yield stream
 
 
@@ -62,6 +80,7 @@ class Inbox:
             raise ValueError('Unknown receiver role')
         self.role = role
         self.retry_schedule = {}
+        self.invalid_since = {}
         for name in ('incoming', 'receipts'):
             if (self.root / name).is_symlink():
                 raise ValueError('Inbox directories must not be symlinks')
@@ -79,9 +98,12 @@ class Inbox:
         with regular_file(ready, 16384) as source:
             body = source.read(16385)
         if len(body) > 16384:
-            raise ValueError('Manifest too large')
-        manifest = json.loads(body)
-        receipt_id = validate_manifest(manifest, self.role)
+            raise InvalidTransfer('Manifest too large')
+        try:
+            manifest = json.loads(body)
+            receipt_id = validate_manifest(manifest, self.role)
+        except (ValueError, TypeError, KeyError, RecursionError) as exc:
+            raise InvalidTransfer('Invalid manifest') from exc
         is_image = manifest['kind'] == 'image'
         size, digest, filename = manifest['size'], manifest['sha256'], manifest['filename']
         if shutil.disk_usage(self.root).free < self.min_free + size:
@@ -101,11 +123,11 @@ class Inbox:
                 while chunk := source.read(64 * 1024):
                     count += len(chunk)
                     if count > size:
-                        raise ValueError('Data size mismatch')
+                        raise InvalidTransfer('Data size mismatch')
                     calculated.update(chunk)
                     snapshot.write(chunk)
             if count != size or calculated.hexdigest() != digest:
-                raise ValueError('Data size/hash mismatch')
+                raise InvalidTransfer('Data size/hash mismatch')
             snapshot.seek(0)
             if self.role == 'cloud' and manifest['kind'] in ('image', 'video'):
                 is_video = manifest['kind'] == 'video'
@@ -123,7 +145,7 @@ class Inbox:
                                        content=iter(lambda: snapshot.read(64 * 1024), b''))
         response.raise_for_status()
         receipt = response.json()
-        if (receipt.get('status') != 'ok' or receipt.get('sha256') != digest or
+        if (not isinstance(receipt, dict) or receipt.get('status') != 'ok' or receipt.get('sha256') != digest or
                 (manifest['kind'] != 'log' and receipt.get('receipt_id') != receipt_id)):
             raise ValueError('API did not confirm matching durable receipt')
         publish(self.root / 'receipts' / (token + '.json'),
@@ -132,6 +154,25 @@ class Inbox:
         ready.unlink()
         data_path.unlink(missing_ok=True)
         sync_directory(ready.parent)
+
+    def quarantine(self, ready, signature, reason):
+        # One private directory per attempt. A camera may reuse the same token.
+        root = self.root / '.quarantine'
+        if root.is_symlink():
+            raise ValueError('Unsafe quarantine directory')
+        root.mkdir(mode=0o700, exist_ok=True)
+        if signature[0] is None or transfer_signature(ready) != signature:
+            raise ValueError('Transfer changed during validation')
+        dest = Path(tempfile.mkdtemp(prefix=reason + '-', dir=root))
+        # Retire the marker first. Even on interruption both files are
+        # recoverable by token; never replace another upload or issue an ACK.
+        ready.rename(dest / ready.name)
+        if signature[1] is not None:
+            data = ready.with_suffix('.data')
+            data.rename(dest / data.name)
+        for directory in (dest, root, ready.parent):
+            sync_directory(directory)
+        logger.warning('Transfer quarantined: %s in %s', ready.name, dest.name)
 
     def scan(self, client):
         try:
@@ -147,24 +188,50 @@ class Inbox:
         if not healthy:
             return
         pending = sorted((self.root / 'incoming').glob('*.ready'))
-        if self.retry_schedule:
-            for missing in self.retry_schedule.keys() - set(pending):
-                del self.retry_schedule[missing]
+        for schedule in (self.retry_schedule, self.invalid_since):
+            for missing in schedule.keys() - set(pending):
+                del schedule[missing]
         for ready in pending:
             due, delay = self.retry_schedule.get(ready, (0, 0))
             if due > time.monotonic():
                 continue
+            signature = None
             try:
+                if self.role == 'edge':
+                    signature = transfer_signature(ready)
+                    if signature[1] is None:
+                        raise InvalidTransfer('Missing data')
                 self.process(ready, client)
                 self.retry_schedule.pop(ready, None)
-            except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError):
-                # No success ACK on failure. Keep data for diagnosis/retry.
-                if self.role == 'cloud':
-                    delay = min(300, max(5, delay * 2))
-                    self.retry_schedule[ready] = (time.monotonic() + delay, delay)
-                    logger.exception('Transfer retained: %s; retry in %ss', ready.name, delay)
+                self.invalid_since.pop(ready, None)
+            except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError) as exc:
+                now = time.monotonic()
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                reason = None
+                if signature and status == 409:
+                    reason = 'conflict'
+                elif signature and isinstance(exc, InvalidTransfer):
+                    previous, since = self.invalid_since.get(ready, (None, now))
+                    if previous != signature:
+                        self.invalid_since[ready] = (signature, now)
+                        delay = 0
+                    elif now - since >= 60:
+                        reason = 'invalid'
                 else:
-                    logger.exception('Transfer retained: %s', ready.name)
+                    self.invalid_since.pop(ready, None)
+                if reason:
+                    try:
+                        self.quarantine(ready, signature, reason)
+                    except (OSError, ValueError) as error:
+                        logger.error('Cannot quarantine %s: %s', ready.name, error)
+                    else:
+                        self.retry_schedule.pop(ready, None)
+                        self.invalid_since.pop(ready, None)
+                        continue
+                delay = min(300, max(5, delay * 2))
+                self.retry_schedule[ready] = (now + delay, delay)
+                logger.error('Transfer retained: %s (%s); retry in %ss',
+                             ready.name, status or type(exc).__name__, delay)
 
 
 def main():

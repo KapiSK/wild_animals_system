@@ -108,6 +108,7 @@ def validate_jpeg(path):
 class Store:
     def __init__(self, path):
         self.path = str(path)
+        self._recent_claims = {}
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -226,24 +227,62 @@ class Store:
     _claimable = """kind=? AND ((state='ready' AND available<=?)
                                OR (state='working' AND lease<?))"""
 
+    @staticmethod
+    def _blocked(db, kind, now):
+        # Finish the current image before switching models. A delayed retry
+        # must not block the other model, and expired leases are recoverable.
+        if kind == 'species':
+            return db.execute("""SELECT 1 FROM jobs WHERE kind='infer' AND
+                (state='working' OR (state='ready' AND available<=?)) LIMIT 1""",
+                (now,)).fetchone() is not None
+        if kind == 'infer':
+            return db.execute("""SELECT 1 FROM jobs WHERE kind='species'
+                AND state='working' AND lease>=? LIMIT 1""", (now,)).fetchone() is not None
+        return False
+
     def has_claimable(self, kind):
         now = time.time()
         with self.connect() as db:
             return db.execute("SELECT 1 FROM jobs WHERE " + self._claimable + " LIMIT 1",
-                              (kind, now, now)).fetchone() is not None
+                              (kind, now, now)).fetchone() is not None and not self._blocked(db, kind, now)
 
     def claim(self, kind, lease_seconds=120):
         now, token = time.time(), uuid.uuid4().hex
         with self.connect() as db:
+            # Avoid a writer lock when an idle worker is only polling.
+            args = (kind, now, now)
+            if not db.execute("SELECT 1 FROM jobs WHERE " + self._claimable +
+                              " LIMIT 1", args).fetchone():
+                return None
             db.execute("BEGIN IMMEDIATE")
+            # Check priority under the same writer lock as the lease update.
+            if self._blocked(db, kind, now):
+                return None
+            # Image jobs use <kind>:<cycle>[:<index or aggregate version>].
+            # Cycle IDs contain no colon. Group frames by the last arrival
+            # of their cycle; never trust the camera clock or sequence order.
+            prioritize = kind in ('infer', 'forward', 'aggregate', 'notify')
+            recent = self._recent_claims.get(kind, 0)
+            order = 'available,key'
+            if prioritize:
+                order = 'jobs.rowid'
+                if recent < 3:
+                    start = len(kind) + 2
+                    cycle = f'substr(jobs.key,{start})'
+                    if kind != 'notify':
+                        cycle = f"substr({cycle},1,instr({cycle},':')-1)"
+                    order = (f'(SELECT MAX(received) FROM images WHERE cycle={cycle}) DESC,'
+                             'jobs.rowid')
             row = db.execute("SELECT * FROM jobs WHERE " + self._claimable +
-                             " ORDER BY available,key LIMIT 1", (kind,now,now)).fetchone()
+                             " ORDER BY " + order + " LIMIT 1", args).fetchone()
             if not row:
                 return None
             db.execute("UPDATE jobs SET state='working',token=?,lease=?,attempts=attempts+1 WHERE key=?",
                        (token,now+lease_seconds,row['key']))
             job = self.decode(row)
             job.update(token=token, attempts=row['attempts']+1)
+            if prioritize:
+                self._recent_claims[kind] = (recent + 1) % 4
             return job
 
     def renew(self, job):

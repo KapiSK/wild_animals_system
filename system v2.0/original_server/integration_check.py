@@ -67,8 +67,7 @@ def inspect_storage(paths, mapping_file):
                         meta = json.loads(path.read_text(encoding='utf-8'))
                         if not isinstance(meta, dict):
                             raise ValueError('Invalid metadata')
-                        predictions = dict(meta.get('speciesnet') or {})
-                        predictions.update(read_results(root, relative.parts[0], path.stem))
+                        predictions = read_results(root, relative.parts[0], path.stem, meta.get('speciesnet') or {})
                         state = classification_state({k: enrich_result(v) for k, v in predictions.items()})
                         classifications[state] += 1
                         event_count += 1

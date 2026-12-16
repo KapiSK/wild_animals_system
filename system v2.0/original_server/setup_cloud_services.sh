@@ -33,7 +33,7 @@ unit_quote() {
     value=${value//\$/\$\$}
     printf '"%s"' "$value"
 }
-for required in "$BASE_DIR/server.py" "$BASE_DIR/video_receipts.py" "$BASE_DIR/requirements.txt" "$REPO_DIR/pipeline_common.py" "$REPO_DIR/transfer_receiver.py" "$REPO_DIR/transfer_protocol.py"; do
+for required in "$BASE_DIR/server.py" "$BASE_DIR/monitoring.py" "$BASE_DIR/ui/monitor.html" "$BASE_DIR/video_receipts.py" "$BASE_DIR/requirements.txt" "$REPO_DIR/pipeline_common.py" "$REPO_DIR/node_health.py" "$REPO_DIR/transfer_receiver.py" "$REPO_DIR/transfer_protocol.py"; do
     [[ -f "$required" ]] || { echo "Missing file: $required" >&2; exit 1; }
 done
 

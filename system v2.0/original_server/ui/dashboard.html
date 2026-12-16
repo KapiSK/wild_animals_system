@@ -40,15 +40,16 @@
 <script>
 'use strict';
 const $=id=>document.getElementById(id), form=$('filters');
-const classificationLabels={pending:'処理待ち',group_classified:'対策グループ推定済み（種未特定）',classified:'種名推定済み',geofenced:'地域条件で上位分類へ',higher_taxon:'上位分類のみ',low_score:'スコア不足',error:'失敗・再試行待ち',disabled:'無効',no_animals:'動物検出なし',not_run:'未実施'};
+const classificationLabels={pending:'処理待ち',group_classified:'対策グループ推定済み（種未特定）',classified:'種名推定済み',geofenced:'地域条件で上位分類へ',higher_taxon:'上位分類のみ',low_score:'スコア不足',error:'失敗・再試行待ち',disabled:'無効',skipped:'\u4ee3\u8868\u753b\u50cf\u3067\u5206\u985e\u6e08\u307f',no_animals:'動物検出なし',not_run:'未実施'};
 const notificationLabels={suppressed:'テスト設定で通知なし',sent:'送信処理完了',retry:'失敗・再試行待ち',sending:'送信中',queued:'送信待ち',not_required:'対象外',unknown:'記録なし'};
 let loading=false, filtersDirty=false;
 form.addEventListener('input',()=>{filtersDirty=true});form.addEventListener('change',()=>{filtersDirty=true});
 let page=1, current=new URLSearchParams(location.search), controller, activeEvent, currentData;
 ['start','end','camera','species'].forEach(key=>{if(current.has(key)&&form.elements[key].tagName==='INPUT')form.elements[key].value=current.get(key)});
 function element(tag,text,className){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el}
-function bars(id,rows){const target=$(id);target.replaceChildren();if(!rows.length||!rows.some(r=>r.count)){target.append(element('p','対象の動物観測データがありません。','empty'));return}const max=Math.max(...rows.map(r=>r.count),1);rows.forEach(row=>{const line=element('div',undefined,'bar-row'),track=element('div',undefined,'track'),fill=element('div',undefined,'fill');fill.style.width=(row.count/max*100)+'%';track.append(fill);line.append(element('span',row.label),track,element('strong',row.count.toLocaleString()));target.append(line)})}
-function options(name,values){const select=form.elements[name],value=current.get(name)||'';select.replaceChildren(new Option(name==='camera'?'すべての地点':'すべての分類',''));values.forEach(v=>select.add(new Option(v,v)));if(value&&!values.includes(value))select.add(new Option(value,value));select.value=value}
+function cameraName(id){return Object.hasOwn(currentData.camera_names||{},id)?currentData.camera_names[id]:id}
+function bars(id,rows){const target=$(id);target.replaceChildren();if(!rows.length||!rows.some(r=>r.count)){target.append(element('p','対象の動物観測データがありません。','empty'));return}const max=Math.max(...rows.map(r=>r.count),1);rows.forEach(row=>{const line=element('div',undefined,'bar-row'),track=element('div',undefined,'track'),fill=element('div',undefined,'fill');fill.style.width=(row.count/max*100)+'%';track.append(fill);line.append(element('span',id==='camera-chart'?cameraName(row.label):row.label),track,element('strong',row.count.toLocaleString()));target.append(line)})}
+function options(name,values){const select=form.elements[name],value=current.get(name)||'';select.replaceChildren(new Option(name==='camera'?'すべての地点':'すべての分類',''));values.forEach(v=>select.add(new Option(name==='camera'?cameraName(v):v,v)));if(value&&!values.includes(value))select.add(new Option(value,value));select.value=value}
 function render(data){
  $('purge-panel').hidden=data.viewer.role!=='admin';
  const camera=current.get('camera');
@@ -58,10 +59,10 @@ currentData=data;$('admin').hidden=data.viewer.role!=='admin';options('camera',d
  const hours=$('hour-chart');hours.replaceChildren();const max=Math.max(...data.hourly.map(r=>r.count),1);data.hourly.forEach((row,i)=>{const item=element('div',undefined,'hist-item'),column=element('div',undefined,'column');column.style.height=(row.count/max*135)+'px';item.title=`${row.label}：${row.count} 件`;item.append(element('b',row.count),column,element('span',i));hours.append(item)});
  const body=$('events');body.replaceChildren();data.events.forEach(row=>{
  const card=element('article',undefined,'event-card'), detail='/event/'+encodeURIComponent(row.camera_id)+'/'+encodeURIComponent(row.event_id);
- if(row.images?.length){const link=element('a'),image=element('img');link.href=detail;image.src=row.images[0];image.alt=row.camera_id+'の観測画像';image.loading='lazy';image.onerror=()=>{image.hidden=true;link.append(element('p','画像を読み込めません。詳細画面で確認してください。'))};link.append(image);card.append(link)}else card.append(element('p','画像なし','empty'));
- const content=element('div',undefined,'event-content');content.append(element('h3',row.camera_id),element('p',row.time?new Intl.DateTimeFormat('ja-JP',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tokyo'}).format(new Date(row.time)):'日時不明'));
- const species=element('div'),names=row.groups||row.species;if(names.length)names.forEach(name=>species.append(element('span',name,'tag'+(row.reviewed?'':' pending'))));else species.append(element('span',row.review_status==='no_animal'?'確認済み：動物なし':'動物検出なし','tag'));
- species.append(element('p',row.species_source==='manual'?'人が確認済み':row.species_source==='ai'?'AI推定・未確認':'種名未確認','subtitle'));content.append(species);if(row.is_test)content.append(element('span','テストデータ','tag'));if(row.classification_progress?.length){const labels={processing:'分類中',queued:'処理待ち',retry:'失敗・再試行待ち',ok:'分類済み',pending:'処理待ち',error:'分類失敗',disabled:'無効',no_animals:'動物検出なし'};row.classification_progress.forEach(p=>content.append(element('p',p.filename+'：'+(labels[p.state]||p.state)+' / 試行 '+p.attempts+' 回','subtitle')))}
+ if(row.images?.length){const link=element('a'),image=element('img');link.href=detail;image.src=row.images[0];image.alt=cameraName(row.camera_id)+'の観測画像';image.loading='lazy';image.onerror=()=>{image.hidden=true;link.append(element('p','画像を読み込めません。詳細画面で確認してください。'))};link.append(image);card.append(link)}else card.append(element('p','画像なし','empty'));
+ const content=element('div',undefined,'event-content');content.append(element('h3',cameraName(row.camera_id)),element('p',row.time?new Intl.DateTimeFormat('ja-JP',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Tokyo'}).format(new Date(row.time)):'日時不明'));
+ const species=element('div'),names=row.person&&!row.animal?[]:(row.groups||row.species);if(row.person)species.append(element('span','person','tag'));if(names.length)names.forEach(name=>species.append(element('span',name,'tag'+(row.reviewed?'':' pending'))));else if(!row.person||row.review_status==='no_animal')species.append(element('span',row.review_status==='no_animal'?'確認済み：動物なし':'動物検出なし','tag'));
+ if(!row.person||row.animal||row.reviewed)species.append(element('p',row.species_source==='manual'?'人が確認済み':row.species_source==='ai'?'AI推定・未確認':'種名未確認','subtitle'));content.append(species);if(row.is_test)content.append(element('span','テストデータ','tag'));if(row.classification_progress?.length){const labels={processing:'分類中',queued:'処理待ち',retry:'失敗・再試行待ち',ok:'分類済み',pending:'処理待ち',error:'分類失敗',disabled:'無効',skipped:'\u4ee3\u8868\u753b\u50cf\u3067\u5206\u985e\u6e08\u307f',no_animals:'動物検出なし'};row.classification_progress.forEach(p=>content.append(element('p',p.filename+'：'+(row.person_images?.includes(p.filename)&&p.state==='no_animals'?'person':labels[p.state]||p.state)+' / 試行 '+p.attempts+' 回','subtitle')))}
  const flow=element('div',undefined,'pipeline');flow.append(element('span',row.receipt_state==='complete'?'画像：3枚受領':row.receipt_state==='partial'?'画像：一部受領':'画像：受領枚数不明'),element('span','検出：集計済み'),element('span','分類：'+(classificationLabels[row.classification_state]||'未実施'),row.classification_state==='error'?'problem':''),element('span','通知：'+(notificationLabels[row.notification_state]||'記録なし'),row.notification_state==='retry'?'problem':''));content.append(flow);
  if(row.reviewed){content.append(element('strong','人手修正済み'));content.append(element('p','修正者：'+(row.reviewed_by||'記録なし')+' / '+(row.reviewed_at?new Date(row.reviewed_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'（日本時間）':'日時記録なし'),'subtitle'));content.append(element('p','AIの採用結果：'+((row.ai_groups||[]).join('、')||'未分類'),'subtitle'));}
  if(row.note)content.append(element('p',row.note));appendPredictions(content,row);
@@ -97,7 +98,7 @@ $('preview-purge').onclick=()=>{
 async function openHistory(row){
  const dialog=$('history'), content=$('history-content');
  const url='/api/observations/'+encodeURIComponent(row.camera_id)+'/'+encodeURIComponent(row.event_id)+'/history';
- $('history-title').textContent='修正履歴 · '+row.camera_id+' / '+row.event_id;
+ $('history-title').textContent='修正履歴 · '+cameraName(row.camera_id)+' / '+row.event_id;
  $('history-json').href=url;
  content.replaceChildren(element('p','履歴を読み込んでいます…'));
  const request=new AbortController();
@@ -138,7 +139,7 @@ function appendPredictions(target,row){
  const entries=Object.entries(row.speciesnet||{});
  if(!entries.length){target.append(element('div','AI分類：未実施','subtitle'));return}
  const details=element('details'),summary=element('summary','AI候補・分類状態');details.append(summary);
- const states={pending:'分類待ち（通知は先に処理）',ok:'分類済み',disabled:'無効',no_animals:'動物検出なし',error:'分類失敗（ログを確認）'};
+ const states={pending:'分類待ち（通知は先に処理）',ok:'分類済み',disabled:'無効',skipped:'\u4ee3\u8868\u753b\u50cf\u3067\u5206\u985e\u6e08\u307f',no_animals:'動物検出なし',error:'分類失敗（ログを確認）'};
  entries.forEach(([file,result])=>{
    details.append(element('p',file+'：'+(states[result.status]||'未実施')));
    if(result.country)details.append(element('p','撮影地域：'+result.country));
@@ -154,7 +155,7 @@ function appendPredictions(target,row){
 function predictionChoices(row){const names=new Set();for(const result of Object.values(row.speciesnet||{}))for(const d of result.detections||[])for(const c of [...(d.candidates||[]),...(d.raw_candidates||[])]){const name=c.is_species?c.name:c.taxonomy?.group;if(name)names.add(name)}return [...names]}
 function editorMode(){const editing=$('edit-result').value==='species';$('species-field').hidden=!editing;$('species-shortcuts').hidden=!editing;}
 $('edit-result').onchange=editorMode;
-function openEditor(row){activeEvent=row;$('edit-context').textContent=row.camera_id+' / '+row.event_id;$('edit-result').value=row.review_status==='no_animal'?'no_animal':row.review_status==='unknown'?'unknown':'species';$('edit-species').value=(row.manual_species?.length?row.manual_species:row.ai_species||[]).join(', ');$('edit-note').value=row.note;$('edit-error').textContent='';
+function openEditor(row){activeEvent=row;$('edit-context').textContent=cameraName(row.camera_id)+' / '+row.event_id;$('edit-result').value=row.review_status==='no_animal'?'no_animal':row.review_status==='unknown'?'unknown':'species';$('edit-species').value=(row.manual_species?.length?row.manual_species:row.ai_species||[]).join(', ');$('edit-note').value=row.note;$('edit-error').textContent='';
  const image=$('review-image');image.hidden=!row.images?.length;image.onerror=()=>{image.hidden=true;};if(row.images?.length)image.src=row.images[0];else image.removeAttribute('src');$('review-thumbs').replaceChildren();(row.images||[]).forEach((src,i)=>{const button=element('button');button.type='button';button.setAttribute('aria-label',`画像${i+1}を表示`);const thumb=element('img');thumb.src=src;thumb.alt=`画像${i+1}`;button.append(thumb);button.onclick=()=>{image.hidden=false;image.src=src};$('review-thumbs').append(button)});
  $('review-image-link').href='/event/'+encodeURIComponent(row.camera_id)+'/'+encodeURIComponent(row.event_id);$('review-predictions').replaceChildren();appendPredictions($('review-predictions'),row);
  $('species-shortcuts').replaceChildren();[...new Set([...predictionChoices(row),...(row.ai_species||[]),'ニホンジカ','イノシシ','ニホンザル','ツキノワグマ','タヌキ','キツネ'])].forEach(name=>{const button=element('button',name);button.type='button';button.onclick=()=>{const names=$('edit-species').value.split(/[,、]/).map(s=>s.trim()).filter(Boolean);if(!names.includes(name))names.push(name);$('edit-species').value=names.join(', ')};$('species-shortcuts').append(button)});editorMode();$('editor').showModal();}

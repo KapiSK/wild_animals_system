@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>稼働監視 | WILD ANIMALS</title>
+<link rel="stylesheet" href="/ui-assets/common.css">
+<script defer src="/ui-assets/common.js"></script>
+<style>
+main{width:min(1240px,94%);margin:32px auto 60px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,4vw,32px)}h2{font-size:20px}h3{font-size:17px;overflow-wrap:anywhere}
+.bar,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.bar{margin:28px 0 14px}.line{gap:6px}
+small,.note,time{font-size:13px;color:var(--muted)}
+button{font:inherit;cursor:pointer;padding:7px 16px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+button:hover,button[aria-pressed=true]{background:var(--soft);color:var(--green)}button:disabled{opacity:.6}
+#nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr));gap:16px}
+article,.table{background:var(--panel);border:1px solid var(--line);border-radius:15px;min-width:0}
+article{padding:20px;display:flex;flex-direction:column;gap:10px}
+.stat{font-size:14px;font-variant-numeric:tabular-nums}.stat b{font-weight:600}
+progress{display:block;width:100%;height:7px;margin:5px 0 0;accent-color:var(--green);border:none;border-radius:8px;overflow:hidden}
+progress.hot{accent-color:#df872e}
+.foot{border-top:1px solid var(--line);padding-top:10px;font-size:14px;margin-top:auto;overflow-wrap:anywhere}
+.badge{display:inline-block;padding:3px 10px;font-weight:600;font-size:13px;border-radius:20px;white-space:nowrap;background:var(--bg);color:var(--muted)}
+.ok{background:var(--soft);color:var(--green)}.watch{background:#fff2c7;color:#745100}
+.warning{background:#ffdfc1;color:#873500}.offline,#error{background:#ffe0dd;color:#92201a}
+#error{padding:12px;border-radius:10px}
+.table{overflow:hidden;margin:14px 0}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+th,td{padding:15px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}th{color:var(--muted);font-size:13px}
+td small{display:block}tr:last-child td{border:none}#empty{padding:22px;text-align:center}
+#summary{display:flex;gap:8px;flex-wrap:wrap}#mail{margin-top:8px}
+@media(max-width:850px){thead{display:none}table,tbody,td{display:block}tr{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line);padding:10px}td{border:0;padding:7px}td:before{display:block;content:attr(data-label);color:var(--muted);font-size:12px}.bar{align-items:flex-start}main{margin-top:16px}}
+</style>
+</head>
+<body class="app-page" data-page="monitor" data-admin="true">
+<main>
+<div class="bar"><div><h1>稼働監視</h1><p class="note" id="stamp" aria-live="polite">最新の情報を取得しています…</p></div>
+<button id="refresh">今すぐ更新</button></div>
+<p id="error" role="alert" hidden></p>
+<div class="bar"><h2>サーバー</h2><small>表示時刻は日本時間 · 60秒ごとに画面を更新</small></div>
+<section id="nodes" aria-label="サーバーのリソース"></section>
+<p class="note" style="margin-top:10px">エッジと統合サーバーの数値は最終報告時点のものです。通信量は起動後の送受信合計です。</p>
+<div class="bar"><h2>自作カメラ</h2><button id="filter" aria-pressed="false">要確認のみ</button></div>
+<div id="summary"></div>
+<div class="table">
+<table><thead><tr><th>カメラ / MAC</th><th>状態</th><th>接続先</th><th>エッジ最終受信</th><th>最終撮影</th><th>RSSI</th><th>電池</th></tr></thead><tbody></tbody></table>
+<p id="empty" hidden></p>
+</div>
+<p class="note">最終受信から6時間で注意、12時間で通信異常の疑い、24時間で未通信になります。受信には再送も含みます。エッジの報告が途絶えている場合は、先にエッジの状態を確認してください。</p>
+<p class="note" id="mail"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const labels={ok:'正常',watch:'注意',warning:'通信要確認',offline:'未通信',unknown:'未確認'};
+const kinds={infer:'推論',forward:'転送',notify:'通知',aggregate:'集約',species:'分類',satos:'送信',offline:'障害通知'};
+const roles={cloud:'クラウド',edge:'エッジ',satos:'統合サーバー',legacy:'旧形式'};
+const clock=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+const date=t=>t?clock.format(new Date(t*1000)):'—';
+const bytes=n=>n==null?'—':n>=2**30?(n/2**30).toFixed(1)+' GiB':(n/2**20).toFixed(1)+' MiB';
+function el(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
+function badge(state,extra=''){return el('span',labels[state]+extra,'badge '+state)}
+function line(a,b){const div=el('div',null,'line');div.append(a,b);return div}
+function nodeCard(n){
+ const card=el('article'),m=n.metrics;
+ card.append(line(el('h3',roles[n.role]+(n.role==='cloud'?'':' · '+n.node)),badge(n.state)),el('time','最終報告 '+date(n.observed)));
+ function metric(name,val,percent){
+  const block=el('div',null,'stat');block.append(line(el('span',name),el('b',val)));
+  if(percent!=null){const p=el('progress');p.max=100;p.value=percent;p.setAttribute('aria-label',name);if(percent>=90)p.className='hot';block.append(p)}
+  card.append(block);
+ }
+ metric('CPU',m.cpu==null?'—':m.cpu+'%',m.cpu);
+ for(const [prefix,name] of [['ram','メモリ'],['swap','スワップ'],['disk','ディスク']]){
+  const total=m[prefix+'_total'], free=m[prefix+'_free'];
+  if(total===0){metric(name,'なし');continue}
+  if(!total||free==null){metric(name,'—');continue}
+  const pct=100*(1-free/total);
+  metric(name,Math.round(pct)+'% · 空き '+bytes(free)+' / '+bytes(total),pct);
+ }
+ if(n.role!=='cloud')metric('通信量',bytes(m.network_bytes));
+ if(n.role==='satos'){metric('最終動画受付',date(m.last_input));metric('最終転送完了',date(m.last_delivery))}
+ const pending=Object.entries(n.pending||{}).filter(([,v])=>v>0).map(([k,v])=>(kinds[k]||k)+' '+v+'件');
+ card.append(el('div','未完了　'+(n.pending?pending.join(' / ')||'0件':'—'),'foot'));
+ return card;
+}
+let snapshot,loading=false;
+function render(){
+ const rows=snapshot.cameras, only=$('filter').getAttribute('aria-pressed')==='true';
+ $('nodes').replaceChildren(...snapshot.nodes.map(nodeCard));
+ $('summary').replaceChildren(...Object.keys(labels).map(k=>badge(k,' '+rows.filter(r=>r.state===k).length+'台')));
+ const tbody=document.querySelector('tbody');tbody.replaceChildren();
+ const headers=Array.from(document.querySelectorAll('th'),n=>n.textContent);
+ for(const r of rows){
+  if(only&&r.state==='ok')continue;
+  const tr=el('tr'),id=el('td',r.name),last=el('td',date(r.seen));
+  if(r.name!==r.mac)id.append(el('small',r.mac));
+  if(r.seen)last.append(el('small',Math.floor(r.age/3600)+'時間'+Math.floor(r.age%3600/60)+'分前'));
+  const status=el('td');status.append(badge(r.state));
+  const battery=el('td',r.battery||'未取得');
+  if(r.battery_at)battery.append(el('small',date(r.battery_at)));
+  tr.append(id,status,el('td',r.node||'—'),last,el('td',date(r.captured)),el('td',r.rssi==null?'—':r.rssi+' dBm'),battery);
+  Array.from(tr.cells).forEach((cell,i)=>cell.dataset.label=headers[i]);tbody.append(tr);
+ }
+ $('empty').hidden=!!tbody.rows.length;
+ $('empty').textContent=rows.length?'要確認のカメラはありません。':'カメラの初回受信を待っています。';
+ $('stamp').textContent='最終更新 '+date(snapshot.now);
+ $('mail').textContent='24時間未通信のメール通知　'+(snapshot.mail_enabled?'有効':'無効');
+}
+async function refresh(){
+ if(loading)return;loading=true;$('refresh').disabled=true;
+ try{
+  const response=await fetch('/api/monitor',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+  if(response.status===401){location.href='/login';return}
+  if(!response.ok)throw Error();
+  snapshot=await response.json();render();$('error').hidden=true;
+ }catch{ $('error').textContent='更新できませんでした。表示中の情報は最新ではありません。';$('error').hidden=false }
+ finally{loading=false;$('refresh').disabled=false}
+}
+$('filter').onclick=()=>{$('filter').setAttribute('aria-pressed',String($('filter').getAttribute('aria-pressed')!=='true'));if(snapshot)render()};
+$('refresh').onclick=refresh;
+setInterval(()=>{if(!document.hidden)refresh()},60000);refresh();
+</script>
+</body></html>

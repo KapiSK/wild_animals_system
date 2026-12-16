@@ -11,6 +11,7 @@ from pipeline_common import Store, worker
 from original_server.observations import Observations, Annotation
 from original_server.species_jobs import classify_job, enqueue_classification, read_results, write_result
 from original_server.species_classifier import SpeciesClassifier
+from original_server.species_jobs import consume_species, schedule_cycle
 
 
 def server_function(name, namespace):
@@ -79,6 +80,60 @@ class SpeciesJobTests(unittest.IsolatedAsyncioTestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_md_priority_between_frames_and_retry_delay(self):
+        store = self.store
+        store.enqueue('s1', 'species', {})
+        first = store.claim('species')
+        store.enqueue('s2', 'species', {})
+        store.enqueue('md', 'infer', {})
+        self.assertIsNone(store.claim('infer'))
+        store.complete(first)
+        self.assertFalse(store.has_claimable('species'))
+        self.assertIsNone(store.claim('species'))
+        md = store.claim('infer')
+        self.assertIsNone(store.claim('species'))
+        store.retry(md, 'not available yet', delay=60)
+        self.assertTrue(store.has_claimable('species'))
+        self.assertEqual(store.claim('species')['key'], 's2')
+
+    async def test_live_cycle_stops_after_first_accepted_frame(self):
+        frames = {}
+        for i, score in enumerate((.4, .95, .7), 1):
+            name = f'{i}.jpg'
+            tmp = self.root / 'incoming'
+            tmp.write_bytes(b'image')
+            self.store.accept(name, 'cycle', i, 'hash', tmp, self.root / name, {})
+            self.store.complete(self.store.claim('infer'))
+            detections = [{'label': 'animal', 'conf': score}, {'label': 'person', 'conf': .99}]
+            self.store.result(name, dict(self.result, filename=name, detections=detections))
+            frames[name] = {'status': 'pending', 'representative_only': True}
+        self.meta.write_text(json.dumps({'speciesnet': frames}))
+        def schedule():
+            schedule_cycle(self.store, self.metadata, 'cycle', 'A', 'one')
+        schedule()
+        job = self.store.claim('species')
+        self.assertEqual(job['payload']['filename'], '2.jpg')
+        classifier = Mock()
+        classifier.classify.side_effect = [
+            {'status': 'ok', 'detections': [{'accepted': False}]}, self.prediction]
+        async def run(job):
+            await consume_species(self.store, self.metadata, job['payload'], classifier, None)
+        await run(job)
+        await run(job)  # replay after result persisted but before completion
+        self.store.complete(job)
+        self.store.enqueue('new-md', 'infer', {})
+        self.assertIsNone(self.store.claim('species'))
+        self.store.complete(self.store.claim('infer'))
+        second = self.store.claim('species')
+        self.assertEqual(second['payload']['filename'], '3.jpg')
+        await run(second)
+        self.store.complete(second)
+        schedule()
+        self.assertIsNone(self.store.claim('species'))
+        self.assertEqual(classifier.classify.call_count, 2)
+        self.assertEqual(read_results(self.metadata, 'A', 'one', frames)['1.jpg']['status'], 'skipped')
+        self.assertEqual(len(read_results(self.metadata, 'A', 'one')), 2)
 
     def queue(self):
         with patch.dict('os.environ', {'SPECIESNET_ENABLED': 'true'}):
@@ -193,7 +248,8 @@ class SpeciesJobTests(unittest.IsolatedAsyncioTestCase):
             calls.append('classification_queued')
 
         namespace = {'asyncio': asyncio, 'delivery_store': store,
-                     'cycle_manager': Mock(process_cycle=process_cycle), 'enqueue_classification': enqueue}
+                     'cycle_manager': Mock(process_cycle=process_cycle), 'schedule_cycle': enqueue,
+                     'EVENT_METADATA_DIR': self.metadata}
         aggregate = server_function('aggregate_cloud_cycle', namespace)
         await aggregate({'cycle': 'A'})
         self.assertEqual(calls, ['notification_scheduled', 'classification_queued'])

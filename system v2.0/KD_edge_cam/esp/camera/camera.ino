@@ -3,9 +3,9 @@
  * 撮影・SD保存はユーザー環境で動作確認済み。SFTP通信は別途実機確認する。
  *
  * 1. PICからの給電で起動し、SDとカメラを初期化する。
- * 2. CDSで昼夜を判定し、4枚撮影する。最初の1枚を破棄し、最大3枚を保存する。
+ * 2. 撮影照明を設定し、4枚撮影する。最初の1枚を破棄し、最大3枚を保存する。
  * 3. 撮影後にWi-Fiへ接続し、mDNSでKD_pi_serverのIPを取得する。
- * 4. 未送信データを巡回再送する。最大3サイクルを試行し、転送予算は60秒。
+ * 4. 今回の撮影を先に送り、残りの枠で巡回再送する。合計最大3サイクル、予算60秒。
  * 5. Piの保存完了通知を照合して送信済みと記録する。推論完了は待たない。
  * 6. ログ保存とSD終了処理後、DONEをHIGHにしてPICによる電源遮断を待つ。
  *
@@ -38,6 +38,7 @@
 #include <cstdarg>   // For variadic functions (LOG_PRINTF)
 #include <esp_mac.h> // For MAC address
 #include <esp_system.h>
+#include <nvs.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -88,12 +89,12 @@ constexpr uint8_t PIN_FLASH = 6;     // Flash LED (5VA DCDC) Control Output
 // Network Configuration
 // =======================================================
 namespace net {
-constexpr char WIFI_SSID[] = "aterm-e1ab3a";
-constexpr char WIFI_PASS[] = "7cac2cfd46f83";
+constexpr char WIFI_SSID[] = "SLAB_KD01";
+constexpr char WIFI_PASS[] = CAMERA_WIFI_PASSWORD;
 constexpr uint32_t WIFI_TIMEOUT =
     30000; // Wi-Fi connection attempt timeout (ms)
 constexpr char PI_MDNS_HOST[] =
-    "edge"; // PiのmDNSホスト名（.localを除く）
+    "kd01-rp4"; // テスト・本番共通のmDNS名（.localを除く）
 
 // These will be populated after mDNS resolution
 IPAddress PI_IP;
@@ -145,8 +146,6 @@ constexpr char BACKUP[] = "/sd/logs/uploaded_cids.bak";
 constexpr char TEMP_HISTORY[] = "/sd/logs/uploaded_cids.tmp";
 constexpr int MAX_UPLOADS_LIMIT = 3;
 
-uint32_t g_currentSeqNum =
-    0; // Sequence number of the current cycle (from /seq.txt)
 
 // =======================================================
 // Utility Functions
@@ -352,6 +351,10 @@ static bool appendWithRotate(const char *path, const String &s,
  * 接続待ち上限はWIFI_TIMEOUT。成功時にIP・RSSI・接続時間を記録する。
  */
 static void initWiFi() {
+  if (!net::WIFI_PASS[0]) {
+    LOG_PRINTLN("[WIFI] CAMERA_WIFI_PASSWORD missing in transfer_secrets.h; skipping Wi-Fi.");
+    return;
+  }
   g_tWifiStart = millis(); // Record start of WiFi connection
   LOG_PRINTF("[WIFI] t=%lu ms Connecting to %s (timeout=%lu ms)\n",
              (unsigned long)g_tWifiStart, net::WIFI_SSID,
@@ -533,24 +536,6 @@ static bool shootAndSave(uint8_t captureIndex, uint8_t saveIndex, bool night) {
 
   // --- Save Logic ---
   String cycleDir = "/archive/" + g_cycleId; // Path to cycle directory
-  // Create directory only when saving the first *valid* image (saveIndex == 1)
-  if (saveIndex == 1) {
-    if (!SD.exists("/archive")) {
-      if (!SD.mkdir("/archive")) {
-        LOG_PRINTLN("[ERR] Failed to create /archive directory!");
-        esp_camera_fb_return(fb);
-        return false;
-      }
-    }
-    if (!SD.exists(cycleDir)) {
-      if (!SD.mkdir(cycleDir)) {
-        LOG_PRINTF("[ERR] Failed to create cycle directory %s\n",
-                   cycleDir.c_str());
-        esp_camera_fb_return(fb);
-        return false;
-      }
-    }
-  }
 
   char path[128]; // Buffer for file path
   char suffix = night ? 'n' : 'd';
@@ -942,9 +927,10 @@ static bool beforeCid(const String &a, const String &b) {
   return left == right ? a < b : left < right;
 }
 
-// New captures and failed attempts wait in NEXT while READY is drained.
+// The current capture starts in NEXT and gets the first transfer slot.
 constexpr char READY[] = "/sd/logs/pending_ready";
 constexpr char NEXT[] = "/sd/logs/pending_next";
+constexpr char PARTIAL[] = "/sd/logs/partial";
 constexpr char QUEUE_INITIALIZED[] = "/sd/logs/pending_v1";
 
 static bool ensureQueueDir(const char *path) {
@@ -1005,6 +991,9 @@ static bool scanArchive(bool importing, const String &cursor, String selected[],
     for (int i = 0; i < n; ++i) {
       if (importing) {
         if (uploaded[i]) continue;
+        struct stat info;
+        if (stat(queuePath(PARTIAL, batch[i]).c_str(), &info) == 0) continue;
+        if (errno != ENOENT) { ok = false; break; }
         const char *bucket = cursor.length() && !beforeCid(cursor, batch[i]) ? NEXT : READY;
         ok = createMarker(queuePath(bucket, batch[i]).c_str());
         if (!ok) break;
@@ -1029,7 +1018,7 @@ static bool scanArchive(bool importing, const String &cursor, String selected[],
 }
 
 static bool prepareQueue() {
-  if (!ensureQueueDir(READY) || !ensureQueueDir(NEXT)) return false;
+  if (!ensureQueueDir(READY) || !ensureQueueDir(NEXT) || !ensureQueueDir(PARTIAL)) return false;
   struct stat info;
   if (stat(QUEUE_INITIALIZED, &info) == 0) return S_ISREG(info.st_mode);
   if (errno != ENOENT) return false;
@@ -1045,24 +1034,28 @@ static bool prepareQueue() {
 static bool peekReady(String ids[], int &count) {
   DIR *dir = opendir(READY);
   if (!dir) return false;
-  count = 0;
   bool ok = true;
   while (count < MAX_UPLOADS_LIMIT) {
     errno = 0;
     dirent *entry = readdir(dir);
     if (!entry) { ok = errno == 0; break; }
-    if (entry->d_type == DT_REG) ids[count++] = entry->d_name;
+    if (entry->d_type == DT_REG && g_cycleId != entry->d_name)
+      ids[count++] = entry->d_name;
   }
   closedir(dir);
   return ok;
 }
 
-static bool queueCandidates(String ids[], int &count) {
+static bool queueCandidates(String ids[], int &count, bool &currentInReady) {
+  ids[0] = g_cycleId;
+  count = 1;
+  currentInReady = false;
   if (!peekReady(ids, count)) return false;
-  if (count) return true;
+  if (count > 1) return true;
   // Power loss between these operations is safe: prepareQueue recreates
   // missing directories. Pending entries always remain in READY or NEXT.
   if (rmdir(READY) || rename(NEXT, READY) || !ensureQueueDir(NEXT)) return false;
+  currentInReady = true;
   return peekReady(ids, count);
 }
 
@@ -1070,7 +1063,8 @@ static void uploadPendingData() {
   String cycleDirs[MAX_UPLOADS_LIMIT];
   int count = 0;
   uint32_t scanStart = millis();
-  if (!queueCandidates(cycleDirs, count)) {
+  bool currentInReady;
+  if (!queueCandidates(cycleDirs, count, currentInReady)) {
     LOG_PRINTLN("[ERR] Cannot read pending queue.");
     return;
   }
@@ -1125,7 +1119,7 @@ static void uploadPendingData() {
     // Move before sending. A timeout, reset or missing log leaves the entry
     // available next round without blocking the remaining READY entries.
     String pending = queuePath(NEXT, cid);
-    if (rename(queuePath(READY, cid).c_str(), pending.c_str())) {
+    if ((i != 0 || currentInReady) && rename(queuePath(READY, cid).c_str(), pending.c_str())) {
       LOG_PRINTLN("[ERR] Cannot rotate pending cycle.");
       break;
     }
@@ -1165,7 +1159,8 @@ static void uploadPendingData() {
 
     String pLog = "/archive/" + cid + "/esp_chunk.log";
 
-    if ((p1 == "" && p2 == "" && p3 == "") || !SD.exists(pLog)) {
+    int images = int(p1.length() > 0) + int(p2.length() > 0) + int(p3.length() > 0);
+    if (!images || !SD.exists(pLog)) {
       LOG_PRINTF("[UPLOAD] No sendable images/log in cycle: %s\n", cid.c_str());
       continue;
     }
@@ -1182,6 +1177,13 @@ static void uploadPendingData() {
     bool okLog = logReady && uploadFile(net::PI_ESPLOG_URL, pLog, "text/plain", cid, 0);
 
     if (ok1 && ok2 && ok3 && okLog) {
+      if (images != param::NUM_SHOTS_SAVE) {
+        LOG_PRINTF("[UPLOAD] PARTIAL cid=%s images=%d/3 log=ok; retained on SD.\n",
+                   cid.c_str(), images);
+        if (rename(pending.c_str(), queuePath(PARTIAL, cid).c_str()))
+          LOG_PRINTLN("[ERR] Cannot park partial cycle; retry pending.");
+        continue;
+      }
       if (!markAsUploaded(cid)) { LOG_PRINTLN("[ERR] Cannot persist upload receipt."); continue; }
       if (remove(pending.c_str())) { LOG_PRINTLN("[ERR] Cannot retire pending cycle."); continue; }
       uploadCount++; // カウントアップ
@@ -1191,9 +1193,6 @@ static void uploadPendingData() {
     }
   }
 
-  if (!count) {
-    LOG_PRINTLN("[UPLOAD] No pending cycles found.");
-  }
   g_fileTransfer.close();
   g_uploadBudgetActive = false;
   g_tUploadEnd = millis(); // Record end of upload
@@ -1269,27 +1268,21 @@ namespace lux {
 constexpr int THRESH = 2800;
 } // namespace lux
 
-/** @brief Reads CDS sensor and determines if it's currently night. */
-static bool isNight() {
-  int v = analogRead(hw::PIN_CDS); // Read analog value (0-4095)
-  bool night = (v < lux::THRESH);
+// 画像名の d/n は撮影モードを示す。無効時も配線確認用にCDS値を残す。
+static bool configureCaptureFlash() {
+  const int v = analogRead(hw::PIN_CDS);
+  if (!CAMERA_FLASH_ENABLED) {
+    digitalWrite(hw::PIN_FLASH, LOW);
+    LOG_PRINTF("[LUX ] CDS Pin=%u, Value=%d (ignored)\n", hw::PIN_CDS, v);
+    LOG_PRINTLN("[LED ] Flash OFF (disabled)");
+    return false;
+  }
+  const bool night = (v < lux::THRESH);
+  digitalWrite(hw::PIN_FLASH, night ? HIGH : LOW);
   LOG_PRINTF("[LUX ] CDS Pin=%u, Value=%d, Threshold=%d -> %s\n", hw::PIN_CDS,
              v, lux::THRESH, night ? "NIGHT" : "DAY");
+  LOG_PRINTF("[LED ] Flash %s\n", night ? "ON" : "OFF");
   return night;
-}
-
-// Configuration for Day/Night actions
-namespace daynight {
-constexpr bool LED_ON_AT_NIGHT = true; // Turn flash ON at night
-constexpr bool LED_ON_AT_DAY = false;  // Turn flash OFF during day
-} // namespace daynight
-
-/** @brief Activates LED based on the isNight() status. */
-static void applyDayNightActions(bool night) {
-  // Control Flash LED
-  bool ledOn = night ? daynight::LED_ON_AT_NIGHT : daynight::LED_ON_AT_DAY;
-  digitalWrite(hw::PIN_FLASH, ledOn ? HIGH : LOW);
-  LOG_PRINTF("[LED ] Flash %s\n", ledOn ? "ON" : "OFF");
 }
 
 /** @brief Recursively removes a directory and all its contents. Use with
@@ -1420,9 +1413,9 @@ static void requestShutdownAndWait() {
   
   powerDownSdCardPins();
   
-  // デバッグ表示として撮影用照明を点灯する。PICが給電を切るまでHIGHを維持する。
+  // USB給電中やPICの遮断待ちでも撮影用照明を消灯する。
   pinMode(hw::PIN_FLASH, OUTPUT);
-  digitalWrite(hw::PIN_FLASH, HIGH);
+  digitalWrite(hw::PIN_FLASH, LOW);
   
   digitalWrite(hw::PIN_DONE, HIGH);
   LOG_PRINTLN("[SHUTDOWN] Waiting for power off...");
@@ -1437,71 +1430,126 @@ static void requestShutdownAndWait() {
 /** @brief Gets the device's unique MAC address as a hex String. */
 static String deviceIdHex() {
   uint8_t mac[6];
-  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) return "";
   char buf[13];
   for (int i = 0; i < 6; i++)
     sprintf(buf + 2 * i, "%02X", mac[i]);
   buf[12] = '\0';
   return String(buf);
 }
-/** @brief Manages the persistent sequence number stored on SD card (/seq.txt).
- */
-namespace seq {
-const char *PATH = "/seq.txt"; // File path for sequence number
-/** @brief Reads the last sequence number from the file. */
-static uint32_t read() {
-  File f = SD.open(PATH, FILE_READ);
-  if (!f)
-    return 0; // Start from 0 if file doesn't exist
-  String s = f.readStringUntil('\n');
-  f.close();
-  uint32_t v = 0;
-  // Basic string to integer conversion
-  for (size_t i = 0; i < s.length(); ++i) {
-    if (s[i] < '0' || s[i] > '9')
-      break; // Stop at non-digit
-    v = v * 10 + (s[i] - '0');
+// Keep two independent decimal records. Never truncate the newest valid copy
+// until its replacement has been closed and read back successfully.
+static bool readSequence(const char *path, long &value) {
+  value = 0;
+  FILE *file = fopen(path, "r");
+  if (!file) return errno == ENOENT;
+  int ch;
+  while ((ch = fgetc(file)) >= '0' && ch <= '9') {
+    int digit = ch - '0';
+    if (value > (LONG_MAX - digit) / 10) { value = 0; break; }
+    value = value * 10 + digit;
   }
-  return v;
+  if (ch == '\r') ch = fgetc(file);
+  if (ch != '\n' || fgetc(file) != EOF) value = 0;
+  bool ok = !ferror(file);
+  return fclose(file) == 0 && ok;
 }
-/** @brief 一時ファイルに連番を書き、旧ファイルを削除して置換する。
- * 置換中の電源断からの復旧処理は未実装。失敗はログに記録する。 */
-static void write(uint32_t v) {
-  // Write to temporary file first
-  File tmp = SD.open("/seq.tmp", FILE_WRITE);
-  if (!tmp) {
-    LOG_PRINTLN("[ERR] Failed open /seq.tmp");
-    return;
+
+static bool writeSequence(const char *path, long value) {
+  FILE *file = fopen(path, "w");
+  if (!file) return false;
+  bool ok = fprintf(file, "%ld\n", value) > 0 && fflush(file) == 0;
+  long check;
+  return fclose(file) == 0 && ok && readSequence(path, check) && check == value;
+}
+
+// Only scan the archive on initial setup or recovery, never on a normal boot.
+static bool recoverSequence(const String &prefix, long &last) {
+  DIR *dir = opendir("/sd/archive");
+  if (!dir) return false;
+  bool ok;
+  for (;;) {
+    errno = 0;
+    dirent *entry = readdir(dir);
+    if (!entry) { ok = errno == 0; break; }
+    String cid(entry->d_name);
+    if (cid.startsWith(prefix)) last = std::max(last, getSeqNumFromCid(cid));
   }
-  tmp.printf("%u\n", (unsigned)v);
-  tmp.flush();
-  tmp.close();
-  // Replace original file with temporary file
-  SD.remove(PATH);
-  if (!SD.rename("/seq.tmp", PATH)) {
-    LOG_PRINTLN("[ERR] Failed rename /seq.tmp");
+  closedir(dir);
+  if (!ok) return false;
+  FILE *history = fopen(HISTORY, "r");
+  if (!history) return errno == ENOENT;
+  char id[258];
+  while (nextHistoryId(history, id)) {
+    String cid(id);
+    if (cid.startsWith(prefix)) last = std::max(last, getSeqNumFromCid(cid));
   }
+  ok = !ferror(history);
+  fclose(history);
+  return ok;
 }
-/** @brief Reads the last sequence number, increments it, writes back, and
- * returns the new number. */
-static uint32_t next() {
-  uint32_t v = read() + 1; // Increment
-  write(v);                // Save new value
-  g_currentSeqNum = v;     // Update global variable
-  return v;
+
+// Reserve before touching the SD counters. A power cut can leave a gap but
+// replacing the card cannot roll back a committed reservation on this ESP.
+static long reserveCycleNumber(const String &prefix, long sdLast, bool needsRecovery) {
+  nvs_handle_t handle;
+  esp_err_t err = nvs_open("camera-cycle", NVS_READWRITE, &handle);
+  if (err != ESP_OK) {
+    LOG_PRINTF("[SEQ] Cannot open NVS: %s\n", esp_err_to_name(err));
+    return 0;
+  }
+  uint32_t stored = 0;
+  err = nvs_get_u32(handle, "last", &stored);
+  const bool first = err == ESP_ERR_NVS_NOT_FOUND;
+  if (!first && (err != ESP_OK || !stored || stored > LONG_MAX)) {
+    LOG_PRINTF("[SEQ] Invalid NVS counter: %s\n", esp_err_to_name(err));
+    nvs_close(handle);
+    return 0;
+  }
+  if ((first || needsRecovery) && !recoverSequence(prefix, sdLast)) {
+    nvs_close(handle);
+    return 0;
+  }
+  // Legacy cards may already have restarted at 1. Start a new range once
+  // on migration. Randomization only mitigates loss of BOTH persistent stores.
+  const long floor = first ? 10000000L + long(esp_random() % 40000000UL) : long(stored);
+  const long last = std::max(sdLast, floor);
+  if (last >= LONG_MAX) {
+    nvs_close(handle);
+    return 0;
+  }
+  const uint32_t next = uint32_t(last + 1);
+  err = nvs_set_u32(handle, "last", next);
+  if (err == ESP_OK) err = nvs_commit(handle);
+  uint32_t check = 0;
+  if (err == ESP_OK) err = nvs_get_u32(handle, "last", &check);
+  nvs_close(handle);
+  if (err != ESP_OK || check != next) {
+    LOG_PRINTF("[SEQ] Cannot verify NVS reservation: %s\n", esp_err_to_name(err));
+    return 0;
+  }
+  LOG_PRINTF("[SEQ] nvs=%lu sd=%ld reserved=%08lu initial=%d\n",
+             (unsigned long)stored, sdLast, (unsigned long)next, int(first));
+  return long(next);
 }
-} // namespace seq
-/**
- * @brief Generates a unique cycle ID based on MAC address and sequence number.
- * @return Cycle ID String (e.g., "AABBCCDDEEFF-00000001").
- */
+
 static String makeCycleIdNoTime() {
-  String devId = deviceIdHex();
-  uint32_t seqNum = seq::next(); // Gets the *new* sequence number
-  char buf[32];
-  sprintf(buf, "%s-%08u", devId.c_str(),
-          (unsigned)seqNum); // Format as MAC-00000000
-  return String(buf);
+  const char *primary = "/sd/seq.txt", *mirror = "/sd/seq.bak";
+  long a, b, legacy;
+  String prefix = deviceIdHex() + "-";
+  if (prefix.length() != 13 || !ensureQueueDir("/sd/archive") ||
+      !readSequence(primary, a) || !readSequence(mirror, b) ||
+      !readSequence("/sd/seq.tmp", legacy)) return "";
+  const long next = reserveCycleNumber(prefix, std::max(std::max(a, b), legacy),
+                                       !a || a != b || legacy > a);
+  if (!next) return "";
+  char cid[32];
+  snprintf(cid, sizeof(cid), "%s%08ld", prefix.c_str(), next);
+  if (b > a) std::swap(primary, mirror);
+  if (!writeSequence(mirror, next) || !writeSequence(primary, next)) return "";
+  // Exclusive mkdir also protects an existing archive if both counters are stale.
+  if (mkdir((String("/sd/archive/") + cid).c_str(), 0777) != 0) return "";
+  return String(cid);
 }
 
 /**
@@ -1512,6 +1560,10 @@ static void beginCapture() {
   LOG_PRINTLN("[STEP] Cycle Start: Capture Sequence");
   g_tCapStart = millis();          // Record start of capture
   g_cycleId = makeCycleIdNoTime(); // Generate the unique ID for this cycle
+  if (!g_cycleId.length()) {
+    LOG_PRINTLN("[ERR] Cannot reserve unique cycle ID; capture cancelled.");
+    requestShutdownAndWait();
+  }
   // Persist the ID before the first image write, including offline captures.
   if (!createMarker(queuePath(NEXT, g_cycleId).c_str())) {
     LOG_PRINTLN("[ERR] Cannot enqueue capture on SD.");
@@ -1520,9 +1572,7 @@ static void beginCapture() {
   g_tBegin = millis();             // Record start time
   g_syslogStartOff = 0; // Include boot/storage diagnostics in the first checkpoint
 
-  // CDSの値に応じて撮影用照明を切り替える。
-  bool night = isNight();
-  applyDayNightActions(night);
+  const bool night = configureCaptureFlash();
 
   // --- Capture Loop ---
   // Takes NUM_SHOTS_TOTAL (4), saves NUM_SHOTS_SAVE (3)
@@ -1605,13 +1655,11 @@ void setup() {
   digitalWrite(hw::PIN_DONE, LOW);
   // DONEは処理中LOW、照明は昼夜判定後に制御する。
   pinMode(hw::PIN_FLASH, OUTPUT); // Flash LED
+  digitalWrite(hw::PIN_FLASH, LOW);
   // CDSのアナログ入力を初期化する。
   pinMode(hw::PIN_CDS, INPUT);
   analogSetAttenuation(
       ADC_11db); // CDS入力のADC減衰量を設定する。
-
-  // Initial Pin States
-  digitalWrite(hw::PIN_FLASH, LOW);
 
   // SD Card Initialization
   // Power on SD module

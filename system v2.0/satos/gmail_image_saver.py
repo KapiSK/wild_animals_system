@@ -262,6 +262,22 @@ class GmailMovProcessor:
         self._running = False
         self.video_queue.put(None)  # Signal worker to stop
 
+    def _monitor_loop(self) -> None:
+        from node_health import reports
+        from file_transfer import config_from_env, send_sftp_json
+        while self._running:
+            try:
+                report = next(reports(self.outbox, self.config.save_dir, 'satos'))
+                send_sftp_json({'node_id': os.getenv('SATOS_NODE_ID', 'satos'),
+                                'observed_at': time.time(), 'status': 'alive', 'report': report},
+                               'heartbeat', config_from_env())
+            except Exception:
+                logging.exception("satos heartbeat failed")
+            try:
+                self._sleep_with_interrupt(300)
+            except ShutdownRequested:
+                return
+
     def run_forever(self) -> None:
         signal.signal(signal.SIGINT, self.stop)
         signal.signal(signal.SIGTERM, self.stop)
@@ -269,6 +285,8 @@ class GmailMovProcessor:
         self.config.frame_save_dir.mkdir(parents=True, exist_ok=True)
 
         self.worker_thread.start()
+        if self.outbox is not None:
+            threading.Thread(target=self._monitor_loop, name="SatosHeartbeat", daemon=True).start()
         consecutive_errors = 0
 
         while self._running:

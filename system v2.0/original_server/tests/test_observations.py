@@ -85,6 +85,18 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_person_labels_do_not_add_animal_events(self):
+        before = self.get()['summary']['animal_events']
+        self.event('A', 'mixed', '2026/12/16 12:00:00', ['animal', 'person'],
+                   person_scores={'1.jpg': .91})
+        data = self.get()
+        rows = {r['event_id']: r for r in data['events'] if r['camera_id'] == 'A'}
+        self.assertTrue(rows['two']['person'])
+        self.assertFalse(rows['two']['animal'])
+        self.assertTrue(rows['mixed']['person'] and rows['mixed']['animal'])
+        self.assertEqual(rows['mixed']['person_images'], ['1.jpg'])
+        self.assertEqual(data['summary']['animal_events'], before + 1)
+
     def test_remove_unregistered_camera_only_when_empty(self):
         def remove(camera='OLD', role='admin', confirmation='OLD'):
             return self.client.request('DELETE', '/api/config/camera_folder/' + camera,
@@ -257,6 +269,17 @@ class ObservationTests(unittest.TestCase):
         rows = list(csv.DictReader(io.StringIO(response.text.lstrip('\ufeff'))))
         self.assertEqual(rows[0]['対策グループ'], 'シカ類')
         self.assertIn('未分類', rows[0]['動物種'])
+
+    def test_camera_names_follow_edits_without_changing_historical_ids(self):
+        from original_server.camera_map import Location
+        locations = Locations(self.root / 'camera_locations')
+        locations.save('B', Location(display_name='非公開地点'))
+        for name in ('北の畑', 'A & B <入口>', ''):
+            locations.save('A', Location(display_name=name))
+            data = self.get('?camera=A', {'x-test-role': 'user'})
+            self.assertEqual(data['camera_names'], {'A': name} if name else {})
+            self.assertEqual(data['total'], 3)
+            self.assertTrue(all(r['camera_id'] == 'A' for r in data['events']))
 
     def test_camera_permissions_cover_options_counts_export(self):
         headers = {"x-test-role": "user"}

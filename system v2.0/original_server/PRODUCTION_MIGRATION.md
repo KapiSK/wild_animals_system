@@ -36,7 +36,7 @@ Git更新前の旧ファイル退避には[旧アプリ退避手順](../../deplo
 2. `sudo systemctl cat wild-animal-server-main.service` で実際の User、WorkingDirectory、ExecStart、
    PORT、追加の引数、drop-in を確認します。unit に秘密情報がある場合、出力を公開しないでください。
 3. **Git更新前に**、旧アプリ・旧venv・モデル・共有モジュール
-   （リポジトリ直下の `pipeline_common.py`、`transfer_receiver.py` 等）を復旧用に保管します。
+   （リポジトリ直下の `pipeline_common.py`、`transfer_receiver.py`、`node_health.py` 等）を復旧用に保管します。
    Gitで管理されない `.env`、秘密鍵、画像、DB、カメラ設定も対象です。
    外部保存先も含めて、書き込み元を停止した状態のディスクスナップショットまたは整合したバックアップを取得します。
    稼働中のSQLiteファイル単体のコピーをバックアップとしないでください。

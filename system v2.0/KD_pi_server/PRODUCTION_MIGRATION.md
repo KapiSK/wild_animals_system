@@ -40,7 +40,7 @@ Git更新前の旧ファイル退避には[旧アプリ退避手順](../../deplo
    SSH鍵・設定、画像・DB・SFTP領域をバックアップします。
    書き込み元を停止してスナップショット等で整合性を確保し、SQLite本体だけを稼働中にコピーしないでください。
 4. 新コード、`deploy/migrate_production.py`、ルートの `pipeline_common.py`、`transfer_receiver.py`、
-   `transfer_protocol.py`、`file_transfer.py` を配置します。
+   `transfer_protocol.py`、`file_transfer.py`、`node_health.py` を配置します。
    Git更新で消える旧 `main.py` 等のコードは復旧用コピーから残してください。
    旧Pythonと旧コードがない場合、実行中プロセスが残っていても復旧できないためチェックで拒否します。
 5. `df -h` と `df -i` で新venvと一時ダウンロード分の容量を確認します。

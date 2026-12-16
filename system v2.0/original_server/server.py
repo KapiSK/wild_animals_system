@@ -34,9 +34,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline_common import (Store, worker, receive_file, validate_jpeg, image_identity,
                              InvalidUpload, ReceiptConflict, StorageFull, sync_directory)
 try:
-    from .species_jobs import enqueue_classification, supervise_worker, enabled as species_enabled
+    from .species_jobs import enqueue_classification, schedule_cycle, supervise_worker, enabled as species_enabled
 except ImportError:
-    from species_jobs import enqueue_classification, supervise_worker, enabled as species_enabled
+    from species_jobs import enqueue_classification, schedule_cycle, supervise_worker, enabled as species_enabled
 
 # Keep deployed state at its existing location when only the code is relocated.
 STATE_DIR = Path(os.environ.get('WILD_ANIMAL_STATE_DIR', Path(__file__).resolve().parent)).resolve()
@@ -72,7 +72,7 @@ TELEMETRY_FILE = resolve_config_path(os.getenv("TELEMETRY_FILE", "telemetry.json
 SERVER_SEQUENCE_FILE = resolve_config_path(os.getenv("SERVER_SEQUENCE_FILE", "server_sequence.json"))
 
 delivery_store = Store(resolve_config_path(os.getenv("PIPELINE_DB", "pipeline.sqlite3")))
-CYCLE_TIMEOUT_SECONDS = int(os.getenv("CYCLE_TIMEOUT_SECONDS", "300"))
+CYCLE_TIMEOUT_SECONDS = int(os.getenv("CYCLE_TIMEOUT_SECONDS", "60"))
 MIN_FREE_BYTES = int(os.getenv("MIN_FREE_MB", "64")) * 1024 * 1024
 
 APP_VERSION = os.getenv("APP_VERSION", "1.0.1")
@@ -804,6 +804,7 @@ def reprocess_event_cycle(camera_id: str, event_id: str) -> bool:
         "image_summaries": {item['filename']: item.get("summary_text", "") for item in analyzed_results},
         "detections": {item['filename']: item.get("detections", []) for item in analyzed_results},
         "speciesnet": {item['filename']: item.get("speciesnet", {}) for item in analyzed_results},
+        "person_scores": {item['filename']: item['person_conf'] for item in analyzed_results if item.get('person_conf')},
         "has_video": len(get_video_relpaths_for_event(camera_id, event_id)) > 0,
         "cycle_time": cycle_time,
         "updated_at": datetime.now().isoformat(),
@@ -875,9 +876,15 @@ def file_matches_filters(rel_path: str, metadata_map: dict, filters: dict) -> bo
     source = metadata.get("source", "unknown")
     max_conf = float(metadata.get("max_conf", 0.0))
 
-    if detection_filter == "detected" and target_count <= 0:
+    person_conf = max(metadata.get('person_scores', {}).values(), default=0)
+    if label_filter == 'person' and person_conf:
+        max_conf = person_conf
+    elif label_filter == 'all':
+        max_conf = max(max_conf, person_conf)
+    detected = target_count > 0 or 'person' in labels
+    if detection_filter == "detected" and not detected:
         return False
-    if detection_filter == "not_detected" and target_count > 0:
+    if detection_filter == "not_detected" and detected:
         return False
     if label_filter != "all" and label_filter not in labels:
         return False
@@ -1007,6 +1014,7 @@ class HeartbeatPayload(BaseModel):
     node_id: str
     status: str = "alive"
     observed_at: Optional[float] = None
+    report: Optional[dict] = None
 
 app = FastAPI()
 
@@ -1264,6 +1272,7 @@ class CycleManager:
                 "image_summaries": {f['filename']: f.get("summary_text", "") for f in files},
                 "detections": {f['filename']: f.get("detections", []) for f in files},
                 "speciesnet": {f['filename']: f.get("speciesnet", {}) for f in files},
+                "person_scores": {f['filename']: f['person_conf'] for f in files if f.get('person_conf')},
                 "has_video": len(get_video_relpaths_for_event(camera_id, cycle_id)) > 0,
                 "cycle_time": cycle_time,
                 "temperature": temperature,
@@ -1330,7 +1339,12 @@ async def aggregate_cloud_cycle(payload):
     if not rows:
         return
     from original_server.test_policy import cycle_policy
+    from original_server.species_jobs import animal_score
     files = [r['result'] for r in rows]
+    for item in files:
+        if item.get('speciesnet', {}).get('status') == 'pending':
+            item['speciesnet'] = ({'status': 'pending', 'representative_only': True}
+                                  if animal_score(item) is not None else {'status': 'no_animals'})
     data = {**cycle_policy(r['payload'] for r in rows), 'files': files, 'start_time': min(r['received'] for r in rows),
             'origin_cycle': payload['cycle'], 'indices': [r['idx'] for r in rows],
             'complete': {r['idx'] for r in rows} == {1,2,3},
@@ -1340,10 +1354,9 @@ async def aggregate_cloud_cycle(payload):
             'timings': [{'save_duration': r['payload']['save_ms']/1000,
                          'inference_duration': r['result']['inference_ms']/1000} for r in rows]}
     await cycle_manager.process_cycle(files[0]['event_id'], data)
+    await asyncio.to_thread(schedule_cycle, delivery_store, EVENT_METADATA_DIR, payload['cycle'],
+                            files[0]['camera_id'], files[0]['event_id'])
     for row in rows:
-        result = row['result']
-        await asyncio.to_thread(enqueue_classification, delivery_store, result['camera_id'],
-                                result['event_id'], row['path'], result)
         await asyncio.to_thread(delivery_store.terminal, row['key'])
 
 
@@ -1358,6 +1371,7 @@ async def notify_cloud_cycle(payload):
 @app.on_event("startup")
 async def startup_event():
     init_server_sequence()
+    _delivery_tasks.extend(monitor.start())
     _delivery_tasks.extend([
         asyncio.create_task(run_startup_maintenance(), name='startup-maintenance'),
         asyncio.create_task(worker(delivery_store, 'infer', infer_received_image)),
@@ -1425,7 +1439,8 @@ def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dic
     results = model(image_path)
 
     detected_targets = {}
-    target_found = False
+    draw_boxes = False
+    person_conf = 0.0
     max_conf = 0.0
 
     df = results.pandas().xyxy[0]
@@ -1434,10 +1449,14 @@ def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dic
 
     for index, row in df.iterrows():
         cls = int(row['class'])
+        # Draw people on edge images without triggering wildlife alerts or changing counts.
+        if cls in TARGET_CLASSES:
+            draw_boxes = True
+            if str(row['name']).lower() == 'person':
+                person_conf = max(person_conf, float(row['confidence']))
         if source == "pi" and 'animal' not in str(row['name']).lower():
             continue
         if cls in TARGET_CLASSES:
-            target_found = True
             label = row['name']
             conf = float(row['confidence'])
             detected_targets[label] = detected_targets.get(label, 0) + 1
@@ -1479,13 +1498,11 @@ def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dic
     os.makedirs(proc_cam_dir, exist_ok=True)
     annotated_path = os.path.join(proc_cam_dir, filename)
 
-    if target_found:
+    if draw_boxes:
         try:
             img = cv2.imread(image_path)
             for index, row in df.iterrows():
                 cls = int(row['class'])
-                if source == "pi" and 'animal' not in str(row['name']).lower():
-                    continue
                 if cls in TARGET_CLASSES:
                     x1, y1, x2, y2 = int(row['xmin']), int(row['ymin']), int(row['xmax']), int(row['ymax'])
                     name_str = str(row['name']).lower()
@@ -1496,11 +1513,14 @@ def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dic
                     label_text = f"{row['name']} {row['confidence']:.2f}"
                     cv2.rectangle(img, (x1, y1), (x2, y2), box_color, 2)
                     t_size = cv2.getTextSize(label_text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)[0]
-                    c2 = x1 + t_size[0], y1 - t_size[1] - 3
-                    cv2.rectangle(img, (x1, y1), c2, label_bg_color, -1, cv2.LINE_AA)
-                    cv2.putText(img, label_text, (x1, y1 - 2), 0, 0.5, label_text_color, thickness=1, lineType=cv2.LINE_AA)
+                    left = max(0, min(x1, img.shape[1] - t_size[0] - 1))
+                    bottom = max(y1, t_size[1] + 4)
+                    c2 = left + t_size[0], bottom - t_size[1] - 4
+                    cv2.rectangle(img, (left, bottom), c2, label_bg_color, -1, cv2.LINE_AA)
+                    cv2.putText(img, label_text, (left, bottom - 2), 0, 0.5, label_text_color, thickness=1, lineType=cv2.LINE_AA)
 
-            cv2.imwrite(annotated_path, img)
+            if not cv2.imwrite(annotated_path, img):
+                raise OSError('Failed to write annotated JPEG')
             logger.info(f"Target detected! Saved annotated image to {annotated_path}")
         except Exception as e:
             logger.error(f"Failed to annotate: {e}")
@@ -1520,7 +1540,8 @@ def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dic
         'max_conf': max_conf,
         'annotated_path': annotated_path,
         'summary_text': counts_str,
-        'labels': sorted(detected_targets.keys()),
+        'labels': sorted(set(detected_targets) | ({'person'} if person_conf else set())),
+        'person_conf': person_conf,
         'source': source,
         'camera_id': pure_cam_id,
         'event_id': cycle_id,
@@ -1753,6 +1774,9 @@ async def receive_heartbeat(payload: HeartbeatPayload, request: Request,
     observed = payload.observed_at if payload.observed_at is not None else time.time()
     if not math.isfinite(observed) or not 0 < observed <= time.time() + 300:
         raise HTTPException(422, 'Invalid heartbeat observation time')
+    if payload.report is not None:
+        from original_server.monitoring import save_report
+        await asyncio.to_thread(save_report, delivery_store, payload.node_id, observed, payload.report)
     telemetry = load_telemetry()
     previous = telemetry.get(payload.node_id, {})
     if not isinstance(previous, dict):
@@ -2179,7 +2203,10 @@ async def get_images(
             metadata_map = {key: {field: meta[field] for field in fields if field in meta}
                             for key, meta in metadata_map.items()}
         
+        from original_server.camera_map import camera_display_names
+        visible_ids = {path.split('/', 1)[0] for paths in (raw_files, proc_files) for path in paths}
         listing = {
+            "camera_names": camera_display_names(EVENT_METADATA_DIR, visible_ids),
             "status": "ok",
             "raw": raw_files,
             "processed": proc_files,
@@ -2217,6 +2244,8 @@ async def event_detail_by_cycle(
         return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
 
     verify_camera_access(principal, f"{camera_id}/dummy.jpg")
+    from original_server.camera_map import camera_display_names
+    camera_name = camera_display_names(EVENT_METADATA_DIR, [camera_id]).get(camera_id, camera_id)
 
     event_metadata = load_event_metadata(camera_id, event_id) or {}
     related_processed = get_related_processed_images(camera_id, event_id)
@@ -2277,6 +2306,9 @@ async def event_detail_by_cycle(
     if event_metadata.get("is_test"):
         classification_html = '<p class="tag">テストデータ</p>' + classification_html
     detected_count = event_metadata.get("detected_images_count", 0)
+    if event_metadata.get('person_scores'):
+        detected_count = len(set(event_metadata['person_scores']) |
+                             {name for name, boxes in event_metadata.get('detections', {}).items() if boxes})
 
     html_content = f"""
     <!DOCTYPE html>
@@ -2337,7 +2369,8 @@ async def event_detail_by_cycle(
             </div>
             
             <div class="meta">
-                <div class="meta-card"><span class="meta-label">カメラID</span><span class="meta-value">{camera_id}</span></div>
+                <div class="meta-card"><span class="meta-label">カメラ</span><span class="meta-value">{html.escape(camera_name)}</span></div>
+                <div class="meta-card"><span class="meta-label">カメラID</span><span class="meta-value">{html.escape(camera_id)}</span></div>
                 <div class="meta-card"><span class="meta-label">イベントID</span><span class="meta-value">{event_id}</span></div>
                 <div class="meta-card"><span class="meta-label">観測日時</span><span class="meta-value">{cycle_time or '-'}</span></div>
                 <div class="meta-card"><span class="meta-label">検出対象</span><span class="meta-value">{labels_text}</span></div>
@@ -3712,6 +3745,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             let currentProcessed = null;
             let currentRaw = null;
             let currentMetadata = null;
+            let cameraNames = new Map();
             let currentTelemetry = null;
             let currentViewMode = 'grouped';
             let activeGalleryType = 'processed';
@@ -4106,7 +4140,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                         html += `
                             <div class="camera-section">
                                 <div class="camera-title" onclick="toggleSection('${sectionId}')" style="cursor:pointer; user-select:none; display:flex; align-items:center;">
-                                    <span>CAM: ${folder}</span>
+                                    <span>CAM: ${escapeHtml(cameraNames.get(folder) || folder)}</span>
                                     <div style="margin-left: auto; display: flex; align-items: center; gap: 15px;">
                                         ${teleHtml}
                                         <span id="${sectionId}-arrow" style="font-size:1.2rem; transition: transform 0.3s; transform:${isSectionExpanded ? 'rotate(90deg)' : 'rotate(0deg)'};">▶</span>
@@ -4173,7 +4207,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                     cycleTimeHtml = `<span style="margin-left: 15px; font-size: 0.9em; color: #4a5568;">🕒 ${meta.cycle_time}</span>`;
                                 }
                                 if (meta.labels && meta.labels.length > 0) {
-                                    labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #fff; background: #e53e3e; padding: 3px 10px; border-radius: 12px; font-weight: bold; letter-spacing: 0.5px;">${meta.is_test?'テスト / ':''}${(meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ')}</span>`;
+                                    labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #fff; background: #e53e3e; padding: 3px 10px; border-radius: 12px; font-weight: bold; letter-spacing: 0.5px;">${meta.is_test?'テスト / ':''}${eventLabels(meta)}</span>`;
                                 } else {
                                     labelsHtml = `<span style="margin-left: 15px; font-size: 0.85em; color: #718096; background: #edf2f7; padding: 3px 10px; border-radius: 12px; font-weight: bold;">No detections</span>`;
                                 }
@@ -4291,7 +4325,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                         const folder = pathParts.length > 1 ? pathParts[0] : 'Root';
                         const meta = currentMetadata?.[`${folder}/${cycleId}`];
                         if (meta?.labels?.length) {
-                            labelsStr = (meta.is_test?'テスト / ':'') + (meta.groups?.length?meta.groups:meta.labels).map(escapeHtml).join(', ');
+                            labelsStr = (meta.is_test?'テスト / ':'') + eventLabels(meta);
                             badgeClass = 'labels';
                         }
                         const timeStr = getCycleTime(folder, cycleId);
@@ -4304,7 +4338,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                     <div class="flat-cycle-info">
                                         <div class="flat-cycle-title">Cycle: ${cycleId} ${timeHtml}</div>
                                         <div class="flat-cycle-meta">
-                                            <span>CAM: ${folder}</span>
+                                            <span>CAM: ${escapeHtml(cameraNames.get(folder) || folder)}</span>
                                         </div>
                                     </div>
                                     <div class="flat-cycle-badges">
@@ -4366,6 +4400,12 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
             let currentCalendarDate = new Date();
             let currentSelectedDateKey = null;
 
+            function eventLabels(meta) {
+                const labels = meta.groups?.length && meta.labels.includes('animal')
+                    ? [...meta.groups, ...meta.labels.filter(label => label !== 'animal')]
+                    : meta.labels;
+                return labels.map(escapeHtml).join(', ');
+            }
             function escapeHtml(value) {
                 const node = document.createElement('span');
                 node.textContent = String(value);
@@ -4537,7 +4577,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                     let labelsStr = 'No detections';
                     let badgeClass = 'no-labels';
                     if (target.meta.labels && target.meta.labels.length > 0) {
-                        labelsStr = (target.meta.is_test?'テスト / ':'') + (target.meta.groups?.length?target.meta.groups:target.meta.labels).map(escapeHtml).join(', ');
+                        labelsStr = (target.meta.is_test?'テスト / ':'') + eventLabels(target.meta);
                         badgeClass = 'labels';
                     }
                     
@@ -4551,7 +4591,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                                 <div class="flat-cycle-info">
                                     <div class="flat-cycle-title">Cycle: ${cycleId} ${timeHtml}</div>
                                     <div class="flat-cycle-meta">
-                                        <span>CAM: ${folder}</span>
+                                        <span>CAM: ${escapeHtml(cameraNames.get(folder) || folder)}</span>
                                     </div>
                                 </div>
                                 <div class="flat-cycle-badges">
@@ -4639,6 +4679,7 @@ async def gallery(request: Request, credentials: HTTPBasicCredentials = Depends(
                         currentProcessed = listing.data.processed;
                         currentRaw = listing.data.raw;
                         currentMetadata = listing.data.metadata;
+                        cameraNames = new Map(Object.entries(listing.data.camera_names || {}));
                         galleryETag = listing.etag;
                     }
                     if (listing || teleChanged) {
@@ -4885,6 +4926,9 @@ install_integration_routes(app, {'元画像': UPLOAD_DIR, '処理画像': PROCES
     '動画': VIDEO_DIR, '観測記録': EVENT_METADATA_DIR}, MAC_MAPPING_FILE, verify_admin)
 
 from original_server.ui_layout import install_ui_routes
+from original_server.monitoring import Monitor
+monitor = Monitor(app, delivery_store, verify_admin, get_camera_id, send_email,
+                  STATE_DIR, load_telemetry)
 install_ui_routes(app)
 
 if __name__ == "__main__":

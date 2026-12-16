@@ -88,6 +88,22 @@ class CloudFixture(unittest.TestCase):
 
 
 class CloudSftpTests(CloudFixture):
+    def test_camera_activity_report_over_sftp(self):
+        from original_server.monitoring import initialize
+        initialize(self.store)
+        now = time.time()
+        for i, age in enumerate([10, 100], 1):
+            stamp = now - age
+            data = json.dumps({'node_id': 'edge-01', 'observed_at': stamp, 'report': {
+                'role': 'edge', 'metrics': {'cpu': 20}, 'pending': {'forward': 3},
+                'cameras': [{'mac': 'AABBCCDDEEFF', 'seen': stamp, 'rssi': -72}]}}).encode()
+            ready, receipt = self.stage(i, data, self.manifest(data, 'heartbeat'))
+            self.inbox.process(ready, self.client)
+            self.assertTrue(receipt.exists())
+        with self.store.connect() as db:
+            self.assertEqual(db.execute('SELECT seen FROM monitor_cameras').fetchone()[0], now-10)
+            self.assertEqual(db.execute('SELECT observed FROM monitor_nodes').fetchone()[0], now-10)
+
     def test_image_is_multipart_to_cloud_and_preserves_metadata(self):
         ready, receipt = self.stage()
         self.inbox.process(ready, self.client)

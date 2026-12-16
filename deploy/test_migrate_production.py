@@ -156,7 +156,7 @@ class TransactionTests(unittest.TestCase):
     def test_check_is_read_only_and_repeat_apply_is_rejected(self):
         for path in (self.new / 'main.py', self.new / 'requirements.txt', self.old / 'main.py',
                      self.root / 'pipeline_common.py', self.root / 'transfer_receiver.py',
-                     self.root / 'transfer_protocol.py', self.root / 'file_transfer.py'):
+                     self.root / 'transfer_protocol.py', self.root / 'file_transfer.py', self.root / 'node_health.py'):
             path.touch()
         args = argparse.Namespace(new_dir=self.new, old_dir=self.old, venv=None,
                                   role='edge', service='main.service', port=8000,
@@ -179,7 +179,7 @@ class TransactionTests(unittest.TestCase):
     def test_cloud_sftp_is_included_in_migration(self):
         for path in (self.new / 'server.py', self.new / 'video_receipts.py', self.new / 'requirements.txt', self.old / 'server.py',
                      self.root / 'pipeline_common.py', self.root / 'transfer_receiver.py',
-                     self.root / 'transfer_protocol.py', self.root / 'file_transfer.py', self.old / '.env.transfer'):
+                     self.root / 'transfer_protocol.py', self.root / 'file_transfer.py', self.root / 'node_health.py', self.old / '.env.transfer'):
             path.touch()
         args = argparse.Namespace(new_dir=self.new, old_dir=self.old, venv=None,
                                   role='cloud', service='main.service', port=8000, sftp_service='inbox.service')

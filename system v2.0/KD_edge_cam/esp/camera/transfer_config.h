@@ -5,6 +5,17 @@
 #include "transfer_secrets.h"
 #endif
 
+#ifndef CAMERA_WIFI_PASSWORD
+#define CAMERA_WIFI_PASSWORD ""
+#endif
+
+// 撮影照明: 0 = 常時消灯・昼モード固定、1 = CDS連動で夜間のみ点灯。
+#ifndef CAMERA_FLASH_ENABLED
+#define CAMERA_FLASH_ENABLED 0
+#endif
+static_assert(CAMERA_FLASH_ENABLED == 0 || CAMERA_FLASH_ENABLED == 1,
+              "CAMERA_FLASH_ENABLED must be 0 or 1");
+
 #define CAMERA_TRANSPORT_HTTP 0
 #define CAMERA_TRANSPORT_FTP 1
 #define CAMERA_TRANSPORT_SFTP 2

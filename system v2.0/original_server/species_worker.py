@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipeline_common import Store, worker
 from original_server.species_classifier import SpeciesClassifier
-from original_server.species_jobs import classify_job
+from original_server.species_jobs import consume_species
 from original_server.legacy_detector import LegacyDetector
 
 
@@ -27,9 +27,9 @@ async def main(database, metadata_dir):
     legacy_detector = LegacyDetector()
 
     async def handle(payload):
-        await classify_job(metadata_dir, payload, classifier, legacy_detector)
+        await consume_species(store, metadata_dir, payload, classifier, legacy_detector)
 
-    await worker(store, 'species', handle, idle_timeout=300)
+    await worker(store, 'species', handle, idle_timeout=30)
 
 
 if __name__ == '__main__':

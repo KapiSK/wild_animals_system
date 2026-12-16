@@ -1,6 +1,7 @@
 """Camera manifest -> importer -> real edge API (inference excluded)."""
 import asyncio
 import hashlib
+import io
 import importlib.util
 import json
 import os
@@ -31,6 +32,7 @@ class CameraSftpTest(unittest.TestCase):
         with patch('logging.basicConfig'), patch.dict(sys.modules, {'detector': detector}), patch.dict(os.environ, {
             'UPLOAD_DIR': str(root / 'uploads'), 'PIPELINE_DB': str(root / 'db.sqlite'),
             'API_TOKEN': 'test-token', 'MIN_FREE_MB': '0', 'CLOUD_TRANSFER_MODE': 'http',
+            'ESP_MIRROR_MACS': 'aa:bb:cc:dd:ee:ff',
         }):
             spec.loader.exec_module(self.edge)
         self.inbox = Inbox(root / 'transfer', 'http://edge', 'test-token', min_free=0)
@@ -58,6 +60,41 @@ class CameraSftpTest(unittest.TestCase):
         ready.write_text(json.dumps(manifest), encoding='utf-8')
         return ready, self.inbox.root / 'receipts' / (token + '.json')
 
+    def test_esp_mirror_receipt_retry_and_forward(self):
+        from PIL import Image
+        image = Image.new('RGB', (64, 32), 'white')
+        image.paste('black', (0, 0, 32, 16))
+        buf = io.BytesIO()
+        image.save(buf, 'JPEG')
+        data = buf.getvalue()
+        original = hashlib.sha256(data).hexdigest()
+        key = 'AABBCCDDEEFF-00000001:1'
+        for number in (1, 2):
+            ready, receipt = self.stage(number, data=data)
+            self.inbox.process(ready, self.client)
+            self.assertEqual(json.loads(receipt.read_text())['sha256'], original)
+            row = self.edge.store.image(key)
+            with Image.open(row['path']) as corrected:
+                self.assertEqual(corrected.size, image.size)
+                self.assertLess(corrected.getpixel((48, 8))[0], 10)
+                self.assertGreater(corrected.getpixel((16, 8))[0], 240)
+                self.assertGreater(corrected.getpixel((48, 24))[0], 240)
+        saved = Path(row['path']).read_bytes()
+        self.edge.store.result(key, {'decision':'negative', 'inference_ms': 1})
+        self.edge.CLOUD_TRANSFER_MODE = 'sftp'
+        self.edge.LOCAL_MODE = False
+        with patch('file_transfer.send_sftp') as send, patch('file_transfer.config_from_env'):
+            asyncio.run(self.edge.forward_image({'key':key, 'reason':'negative_sample'}))
+            message = send.call_args.args[1]
+            self.assertEqual(message['sha256'], hashlib.sha256(saved).hexdigest())
+            self.assertEqual(message['size'], len(saved))
+        for camera in ('ftp_ltl01', '112233445566'):
+            response = self.client.post('http://edge/upload', headers={
+                'X-API-KEY':'test-token', 'X-File-Name':camera+'-123-1.jpg',
+                'X-Content-SHA256':original}, content=data)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(Path(self.edge.store.image(camera+'-123:1')['path']).read_bytes(), data)
+
     def test_image_and_duplicate_create_one_inference_job(self):
         for number in (1, 2):
             ready, receipt = self.stage(number)
@@ -72,6 +109,69 @@ class CameraSftpTest(unittest.TestCase):
         ready, receipt = self.stage(kind='log', data=b'camera log\n')
         self.inbox.process(ready, self.client)
         self.assertTrue(json.loads(receipt.read_text())['receipt_id'].startswith('log:'))
+
+    def test_conflict_is_parked_once_without_ack_or_overwrite(self):
+        original, _ = self.stage(1)
+        self.inbox.process(original, self.client)
+        saved = self.edge.store.image('AABBCCDDEEFF-00000001:1')
+        data = Path(saved['path']).read_bytes()
+        # A JPEG comment changes the digest without invalidating the image.
+        other = data[:2] + b'\xff\xfe\x00\x04OK' + data[2:]
+        for _ in range(2):
+            ready, receipt = self.stage(2, data=other)
+            body = ready.read_bytes()
+            with self.assertLogs('transfer_receiver', level='WARNING'):
+                self.inbox.scan(self.client)
+            self.assertFalse(ready.exists())
+            self.assertFalse(receipt.exists())
+        parked = list((self.inbox.root / '.quarantine').glob('conflict-*/*.ready'))
+        self.assertEqual(len(parked), 2)
+        for path in parked:
+            self.assertEqual(path.read_bytes(), body)
+            self.assertEqual(path.with_suffix('.data').read_bytes(), other)
+        self.assertEqual(Path(saved['path']).read_bytes(), data)
+        self.assertFalse(self.inbox.retry_schedule)
+
+    def test_invalid_grace_and_recovery(self):
+        bad, receipt = self.stage(1)
+        bad.write_bytes(b'')
+        repaired, other = self.stage(2)
+        body = repaired.read_bytes()
+        repaired.write_bytes(b'{')
+        with patch('transfer_receiver.time.monotonic', return_value=100) as clock:
+            with self.assertLogs('transfer_receiver', level='ERROR'):
+                self.inbox.scan(self.client)
+            self.assertTrue(bad.exists())
+            repaired.write_bytes(body)
+            clock.return_value = 106
+            with self.assertLogs('transfer_receiver', level='ERROR'):
+                self.inbox.scan(self.client)
+            self.assertTrue(other.exists())
+            clock.return_value = 161
+            with self.assertLogs('transfer_receiver', level='WARNING'):
+                self.inbox.scan(self.client)
+        self.assertFalse(receipt.exists())
+        self.assertFalse(bad.exists())
+        parked, = (self.inbox.root / '.quarantine').glob('invalid-*/*.ready')
+        self.assertEqual(parked.read_bytes(), b'')
+        self.assertTrue(parked.with_suffix('.data').is_file())
+
+    def test_edge_failure_backs_off_without_blocking_valid_upload(self):
+        ready, receipt = self.stage(1)
+        self.inbox.api_token = 'wrong'
+        with patch('transfer_receiver.time.monotonic', return_value=100) as clock:
+            with self.assertLogs('transfer_receiver', level='ERROR'):
+                self.inbox.scan(self.client)
+            self.assertEqual(self.inbox.retry_schedule[ready], (105, 5))
+            self.inbox.api_token = 'test-token'
+            _, other = self.stage(2)
+            self.inbox.scan(self.client)
+            self.assertTrue(other.exists())
+            self.assertFalse(receipt.exists())
+            clock.return_value = 105
+            self.inbox.scan(self.client)
+            self.assertTrue(receipt.exists())
+            self.assertFalse(self.inbox.retry_schedule)
 
     def test_corruption_retained_without_receipt(self):
         ready, receipt = self.stage()
@@ -305,6 +405,43 @@ class CameraSftpTest(unittest.TestCase):
             asyncio.run(self.edge.send_heartbeat())
         self.assertEqual(send.call_args.args[1], 'heartbeat')
         self.assertIn('observed_at', send.call_args.args[0])
+
+    def test_camera_report_includes_images_before_inference_and_log_rssi(self):
+        from node_health import reports
+        ready, _ = self.stage(1)
+        self.inbox.process(ready, self.client)
+        ready, _ = self.stage(2, 'log', b'[CYCLE] cid=AABBCCDDEEFF-00000001\n'
+                              b'[uptime=1 ms] [WIFI] Signal Strength (RSSI): -72 dBm\n')
+        self.inbox.process(ready, self.client)
+        report = next(reports(self.edge.store, self.temp.name, 'edge'))
+        self.assertEqual(report['pending']['infer'], 1)
+        camera, = report['cameras']
+        self.assertEqual(camera['mac'], 'AABBCCDDEEFF')
+        self.assertEqual(camera['rssi'], -72)
+        self.assertIsNone(camera['captured'])
+
+    def test_partial_timeout_and_late_frame_forward_once(self):
+        cid = 'AABBCCDDEEFF-00000001'
+        for i in (1, 2, 3):
+            ready, _ = self.stage(i)
+            manifest = json.loads(ready.read_text())
+            manifest.update(image_index=i, filename=f'{cid}-{i}d.jpg')
+            ready.write_text(json.dumps(manifest))
+            self.inbox.process(ready, self.client)
+            self.edge.store.result(f'{cid}:{i}', dict(decision='positive'))
+            if i == 1:
+                with patch.object(self.edge, 'CYCLE_TIMEOUT', 30):
+                    asyncio.run(self.edge.aggregate_once())
+                self.assertIsNone(self.edge.store.job('forward:'+cid+':1'))
+                with self.edge.store.connect() as db:
+                    db.execute('UPDATE images SET received=received-31')
+                with patch.object(self.edge, 'CYCLE_TIMEOUT', 30):
+                    asyncio.run(self.edge.aggregate_once())
+                self.edge.store.complete(self.edge.store.claim('forward'))
+        asyncio.run(self.edge.aggregate_once())
+        self.assertEqual(self.edge.store.job('forward:'+cid+':1')['state'], 'done')
+        for idx in [2,3]:
+            self.assertEqual(self.edge.store.job(f'forward:{cid}:{idx}')['state'], 'ready')
 
 
 if __name__ == '__main__':

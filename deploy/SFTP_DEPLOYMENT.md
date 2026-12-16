@@ -43,6 +43,7 @@ Web管理画面もHTTP/HTTPSのままです。SSHにWeb画面の役割を持た�
 ```text
 test2/
   pipeline_common.py
+  node_health.py
   transfer_protocol.py
   transfer_receiver.py
   file_transfer.py
@@ -65,7 +66,7 @@ test2/
 REPO=$(git rev-parse --show-toplevel)
 cd "$REPO"
 ls -l deploy/setup_sftp_inbox.sh deploy/migrate_production.py \
-  transfer_receiver.py transfer_protocol.py pipeline_common.py file_transfer.py
+  transfer_receiver.py transfer_protocol.py pipeline_common.py file_transfer.py node_health.py
 ```
 
 不足時は `git sparse-checkout list` と `git status --short` を確認します。cone方式では `git sparse-checkout add deploy`（ルートのファイルは対象）、パターン方式では下記のように既存の取得対象に追加します。各機器の `system v2.0` 配下の担当フォルダも取得対象に含めます。ローカル変更があるファイルは差分を確認してから更新します。
@@ -73,8 +74,10 @@ ls -l deploy/setup_sftp_inbox.sh deploy/migrate_production.py \
 ```bash
 # パターン方式のみ。リポジトリ直下で実行
 git sparse-checkout add '/deploy/' '/transfer_receiver.py' '/transfer_protocol.py' \
-  '/pipeline_common.py' '/file_transfer.py'
+  '/pipeline_common.py' '/file_transfer.py' '/node_health.py'
 ```
+
+カメラの生存監視、集約待ち時間、管理者画面の設定は [稼働監視の導入と確認](MONITORING.md) を参照してください。
 
 ## クラウドのSSH受信先
 
@@ -251,7 +254,40 @@ sudo journalctl -u wild-animal-edge-main.service -n 100 --no-pager
 4. 同一サイクルの再送で画像・推論ジョブが重複しないことと、クラウドの稼働情報にNODE_IDが出ることを確認します。
 5. 推論・分類・通知まで確認し、最後に再起動後の自動起動を確認します。
 
-受信失敗した `.ready`/`.data` は成功通知を出さず残します。
+受信失敗した `.ready` と `.data` は成功通知を出さず保全します。
+一時的なAPI障害、認証エラー、容量不足では、転送ごとに5秒から最長300秒まで再試行間隔を延ばします。
+別の転送は待たずに処理します。サービス再起動時に待ち時間はリセットされます。
+
+### エッジでの受信衝突と不完全ファイル
+
+自作カメラのFTPとSFTPが使用するエッジの受信サービスには、次の隔離処理があります。
+クラウドと、既製品カメラが直接APIに送る経路には適用されません。
+
+| 保存場所（`TRANSFER_ROOT` 配下） | 条件 |
+|---|---|
+| `.quarantine/conflict-*/` | ローカルAPIがHTTP 409を返した。既存の画像IDと受信した画像の内容が衝突した場合など |
+| `.quarantine/invalid-*/` | 空または不正なマニフェスト、データ欠落、サイズ・ハッシュ不一致などを初めて検出してから、ファイルが60秒以上変わらず、再試行しても不正だった場合 |
+
+隔離先は転送ごとに作成し、元のファイル名を保持します。自動削除や再投入はしません。
+公開前の `.part` や、対応する `.ready` がない `.data` は処理対象外です。
+隔離した転送には受領通知が発行されないため、カメラが再送すると別の隔離記録が増える場合があります。
+
+テストエッジでの確認例です。本番では実際の `TRANSFER_ROOT` と受信サービス名に合わせます。
+
+```bash
+ROOT=/srv/wild-animals-camera-sftp/transfer
+find "$ROOT/incoming" -maxdepth 1 -name '*.ready' -type f | wc -l
+if [ -d "$ROOT/.quarantine" ]; then
+  du -sh "$ROOT/.quarantine"
+  find "$ROOT/.quarantine" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | cut -d- -f1 | sort | uniq -c
+fi
+journalctl -u wild-animal-edge-sftp-inbox --since '10 minutes ago' --no-pager |
+  grep -E 'Transfer quarantined|Cannot quarantine|Transfer retained'
+```
+
+衝突時はカメラのMAC、連番、画像番号、SHA-256を保存済み画像と照合します。
+SD交換後は連番ファイルを確認してください。既存画像を上書きしたり、衝突を解消せず同じ転送を再投入したりしないでください。
+隔離途中に電源断があった場合は同じトークンのファイルを `incoming` と隔離先の両方で確認します。
 `.part`、未処理ファイル、受領通知の自動削除はありません。容量・inodeと保存期間を運用で管理し、
 再送中のファイルや未受領データを一括削除しないでください。
 `LOCAL_MODE=True` は送信を保留します。HTTPへ戻す場合は `CLOUD_TRANSFER_MODE=http` と

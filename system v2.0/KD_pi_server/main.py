@@ -6,7 +6,9 @@ import asyncio
 import logging
 from logging.handlers import RotatingFileHandler
 import hashlib
+import io
 import json
+import re
 from pathlib import Path
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
@@ -20,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from pipeline_common import (Store, worker, receive_file, validate_jpeg,
                              image_identity, InvalidUpload, ReceiptConflict,
                              StorageFull, sync_directory)
+from node_health import observe_camera, reports
 
 load_dotenv(Path(os.environ.get('WILD_ANIMAL_STATE_DIR', Path(__file__).resolve().parent)) / '.env')
 UPLOAD_DIR = os.path.abspath(os.getenv("UPLOAD_DIR", "uploads"))
@@ -29,8 +32,13 @@ if CLOUD_TRANSFER_MODE not in ("http", "sftp"):
     raise ValueError("CLOUD_TRANSFER_MODE must be http or sftp")
 LOCAL_MODE = os.getenv("LOCAL_MODE", "False").lower() == "true"
 API_TOKEN = os.getenv("API_TOKEN", "wild-animals-token-2026")
-CYCLE_TIMEOUT = int(os.getenv("CYCLE_TIMEOUT_SECONDS", "300"))
+CYCLE_TIMEOUT = int(os.getenv("CYCLE_TIMEOUT_SECONDS", "30"))
+HEARTBEAT_INTERVAL = max(60, int(os.getenv('HEARTBEAT_INTERVAL_SECONDS', '300')))
 NEGATIVE_SAMPLE_RATE = float(os.getenv("NEGATIVE_SAMPLE_RATE", "0.01"))
+ESP_MIRROR_MACS = {mac.strip().replace(':', '').upper()
+                   for mac in os.getenv('ESP_MIRROR_MACS', '').split(',') if mac.strip()}
+if any(not re.fullmatch(r'[0-9A-F]{12}', mac) for mac in ESP_MIRROR_MACS):
+    raise ValueError('ESP_MIRROR_MACS must contain comma-separated Wi-Fi MAC addresses')
 MIN_FREE_BYTES = int(os.getenv("MIN_FREE_MB", "64")) * 1024 * 1024
 if not 0 <= NEGATIVE_SAMPLE_RATE <= 1:
     raise ValueError("NEGATIVE_SAMPLE_RATE must be between 0 and 1")
@@ -114,8 +122,10 @@ async def forward_image(payload):
         raise RuntimeError("Cloud forwarding disabled/unconfigured; retaining queued image")
     row = await asyncio.to_thread(store.image, payload['key'])
     metadata = row['payload']
+    # The receipt hash identifies the original ESP upload, even after correction.
+    digest = metadata.get('stored_sha256', row['hash'])
     headers = {'X-API-KEY': API_TOKEN, 'X-Cycle-Id': row['cycle'],
-               'X-Img-Index': str(row['idx']), 'X-Content-SHA256': row['hash'],
+               'X-Img-Index': str(row['idx']), 'X-Content-SHA256': digest,
                'X-File-Size': str(metadata['size']),
                'X-Edge-Received-At': str(row['received']),
                'X-Edge-Decision': row['result']['decision'],
@@ -127,7 +137,7 @@ async def forward_image(payload):
         # Optional cloud sender is separate from the camera SFTP inbox.
         from file_transfer import config_from_env, send_sftp
         message = {'version':1, 'kind':'image', 'filename':metadata['original_filename'],
-                   'cycle_id':row['cycle'], 'image_index':row['idx'], 'sha256':row['hash'],
+                   'cycle_id':row['cycle'], 'image_index':row['idx'], 'sha256':digest,
                    'size':metadata['size'], 'captured_at':metadata.get('captured_at'),
                    'edge_received_at':str(row['received']), 'edge_decision':row['result']['decision'],
                    'transfer_reason':payload['reason']}
@@ -139,7 +149,7 @@ async def forward_image(payload):
                     files={'file': (metadata['original_filename'], image_file, 'image/jpeg')}, headers=headers)
             response.raise_for_status()
             receipt = response.json()
-            if receipt.get('status') != 'ok' or receipt.get('receipt_id') != row['key'] or receipt.get('sha256') != row['hash']:
+            if receipt.get('status') != 'ok' or receipt.get('receipt_id') != row['key'] or receipt.get('sha256') != digest:
                 raise RuntimeError("Cloud did not confirm a matching durable receipt")
     # Do not mark terminal here: worker must commit job completion first.
     result = dict(row['result'])
@@ -173,7 +183,13 @@ def cleanup_auxiliary_files():
 async def send_heartbeat():
     if LOCAL_MODE:
         return
-    payload = {'node_id': os.getenv('NODE_ID', 'pi'), 'status': 'alive', 'observed_at': time.time()}
+    batches = await asyncio.to_thread(lambda: list(reports(store, UPLOAD_DIR, 'edge')))
+    for report in batches:
+        await send_report({'node_id': os.getenv('NODE_ID', 'pi'), 'status': 'alive',
+                           'observed_at': time.time(), 'report': report})
+
+
+async def send_report(payload):
     if CLOUD_TRANSFER_MODE == 'sftp':
         from file_transfer import config_from_env, send_sftp_json
         await asyncio.to_thread(send_sftp_json, payload, 'heartbeat', config_from_env())
@@ -187,7 +203,7 @@ async def send_heartbeat():
 
 async def periodic_heartbeat():
     while True:
-        delay = 3600
+        delay = HEARTBEAT_INTERVAL
         try:
             await send_heartbeat()
         except Exception:
@@ -242,6 +258,26 @@ def upload_error(exc):
     return HTTPException(500, 'Upload was not accepted; retry later')
 
 
+def mirror_esp_jpeg(temporary):
+    """Transform only the uncommitted upload, preserving JPEG quantization and sampling."""
+    from PIL import Image, ImageOps, JpegImagePlugin
+    buf = io.BytesIO()
+    with Image.open(temporary) as image:
+        if image.format != 'JPEG':
+            raise InvalidUpload('Expected ESP JPEG')
+        ImageOps.mirror(image).save(buf, format='JPEG', qtables=image.quantization,
+                                    subsampling=JpegImagePlugin.get_sampling(image))
+    data = buf.getbuffer()
+    if len(data) > 16 * 1024 * 1024:
+        raise InvalidUpload('Mirrored JPEG exceeds upload size limit')
+    with open(temporary, 'wb') as output:
+        output.write(data)
+        output.flush()
+        os.fsync(output.fileno())
+    return {'stored_sha256': hashlib.sha256(data).hexdigest(), 'size': len(data),
+            'mirrored_horizontal': True}
+
+
 @app.post('/upload')
 async def upload_image(request: Request, api_key: str = Depends(verify_api_token)):
     temporary = None
@@ -255,12 +291,16 @@ async def upload_image(request: Request, api_key: str = Depends(verify_api_token
         temporary, digest, size = await receive_file(request.stream(), os.path.join(UPLOAD_DIR, 'incoming'),
             digest_header, request.headers.get('Content-Length'), min_free=MIN_FREE_BYTES)
         await asyncio.to_thread(validate_jpeg, temporary)
+        stored = {'size': size}
+        if cycle.rsplit('-', 1)[0].upper() in ESP_MIRROR_MACS:
+            stored = await asyncio.to_thread(mirror_esp_jpeg, temporary)
         filename = f"{cycle}-{index}.jpg"
         row, duplicate = await asyncio.to_thread(store.accept, key, cycle, index, digest, temporary,
             os.path.join(IMAGE_DIR, filename),
             {'original_filename': 'pi_Rcv'+datetime.datetime.now().strftime('%H%M%S')+'_'+original,
              'received_at': received, 'captured_at': request.headers.get('X-Captured-At'),
-             'size': size, 'save_ms': (time.perf_counter()-started)*1000})
+             **stored, 'save_ms': (time.perf_counter()-started)*1000})
+        await asyncio.to_thread(observe_camera, store, cycle, request.headers.get('X-Captured-At'))
         return {'status': 'ok', 'receipt_id': key, 'sha256': digest, 'duplicate': duplicate, 'filename': Path(row['path']).name}
     except Exception as exc:
         raise upload_error(exc) from exc
@@ -283,6 +323,7 @@ async def upload_esp_log(request: Request, api_key: str = Depends(verify_api_tok
         destination = logs / (digest+'.log')
         await asyncio.to_thread(os.replace, temporary, destination)
         await asyncio.to_thread(sync_directory, logs)
+        await asyncio.to_thread(observe_camera, store, log=destination)
         return {'status': 'ok', 'sha256': digest, 'size': size, 'receipt_id': 'log:' + digest}
     except Exception as exc:
         raise upload_error(exc) from exc
