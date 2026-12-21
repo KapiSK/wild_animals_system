@@ -1,0 +1,220 @@
+@article{https://doi.org/10.1111/1365-2664.12432,
+author = {Burton, A. Cole and Neilson, Eric and Moreira, Dario and Ladle, Andrew and Steenweg, Robin and Fisher, Jason T. and Bayne, Erin and Boutin, Stan},
+title = {REVIEW: Wildlife camera trapping: a review and recommendations for linking surveys to ecological processes},
+journal = {Journal of Applied Ecology},
+volume = {52},
+number = {3},
+pages = {675-685},
+keywords = {animal movement, camera trap, capture–recapture, density estimation, imperfect detection, mammal monitoring, occupancy model, relative abundance, sampling error, wildlife survey methodology},
+doi = {https://doi.org/10.1111/1365-2664.12432},
+url = {https://besjournals.onlinelibrary.wiley.com/doi/abs/10.1111/1365-2664.12432},
+eprint = {https://besjournals.onlinelibrary.wiley.com/doi/pdf/10.1111/1365-2664.12432},
+abstract = {Summary Reliable assessment of animal populations is a long-standing challenge in wildlife ecology. Technological advances have led to widespread adoption of camera traps (CTs) to survey wildlife distribution, abundance and behaviour. As for any wildlife survey method, camera trapping must contend with sources of sampling error such as imperfect detection. Early applications focused on density estimation of naturally marked species, but there is growing interest in broad-scale CT surveys of unmarked populations and communities. Nevertheless, inferences based on detection indices are controversial, and the suitability of alternatives such as occupancy estimation is debatable. We reviewed 266 CT studies published between 2008 and 2013. We recorded study objectives and methodologies, evaluating the consistency of CT protocols and sampling designs, the extent to which CT surveys considered sampling error, and the linkages between analytical assumptions and species ecology. Nearly two-thirds of studies surveyed more than one species, and a majority used response variables that ignored imperfect detection (e.g. presence–absence, relative abundance). Many studies used opportunistic sampling and did not explicitly report details of sampling design and camera deployment that could affect conclusions. Most studies estimating density used capture–recapture methods on marked species, with spatially explicit methods becoming more prominent. Few studies estimated density for unmarked species, focusing instead on occupancy modelling or measures of relative abundance. While occupancy studies estimated detectability, most did not explicitly define key components of the modelling framework (e.g. a site) or discuss potential violations of model assumptions (e.g. site closure). Studies using relative abundance relied on assumptions of equal detectability, and most did not explicitly define expected relationships between measured responses and underlying ecological processes (e.g. animal abundance and movement). Synthesis and applications. The rapid adoption of camera traps represents an exciting transition in wildlife survey methodology. We remain optimistic about the technology's promise, but call for more explicit consideration of underlying processes of animal abundance, movement and detection by cameras, including more thorough reporting of methodological details and assumptions. Such transparency will facilitate efforts to evaluate and improve the reliability of camera trap surveys, ultimately leading to stronger inferences and helping to meet modern needs for effective ecological inquiry and biodiversity monitoring.},
+year = {2015}
+}
+
+@InProceedings{Beery_2018_ECCV,
+  author = {Beery, Sara and Van Horn, Grant and Perona, Pietro},
+  title = {Recognition in Terra Incognita},
+  booktitle = {Computer Vision -- ECCV 2018},
+  pages = {456-473},
+  month = {September},
+  year = {2018},
+  doi = {10.1007/978-3-030-01270-0_28},
+  url = {https://doi.org/10.1007/978-3-030-01270-0_28}
+}
+
+@INPROCEEDINGS{11280993,
+  author={Hakim, Muhammad Andi and Nugraha, Toha Ardi and Hariadi, Tony K. and Gustiyana, Fikri Nizar and Sari, Erika Lety Istikhomah Puspita and Enriko, I Ketut Agung},
+  booktitle={2025 5th International Conference on Electronic and Electrical Engineering and Intelligent System (ICE3IS)}, 
+  title={Experimental Testing of IEEE 802.11ah Wi-Fi HaLow Hardware in LOS and NLOS Scenarios for Surveillance Applications}, 
+  year={2025},
+  volume={},
+  number={},
+  pages={395-400},
+  keywords={Wireless communication;Surveillance;Line-of-sight propagation;Quality of service;Throughput;Internet of Things;Wireless fidelity;Standards;Videos;Testing;Wi-Fi HaLow;Wireless technology;Internet of Things;Line-of-Sight;Non-Line-of-Sight},
+  doi={10.1109/ICE3IS66769.2025.11280993}}
+
+@INPROCEEDINGS{11096226,
+  author={Chounos, Kostas and Kyriakou, Katerina and Korakis, Thanasis},
+  booktitle={2025 21st International Conference on Distributed Computing in Smart Systems and the Internet of Things (DCOSS-IoT)}, 
+  title={Scalability and Performance Evaluation of IEEE 802.11Ah IoT Deployments: A Testbed Approach}, 
+  year={2025},
+  volume={},
+  number={},
+  pages={858-865},
+  keywords={Performance evaluation;Wireless communication;Degradation;Energy consumption;Scalability;Throughput;Smart systems;Internet of Things;Interchannel interference;Wireless fidelity;IoT;Adjacent Channel Interference;Contention;IEEE 802.11ah office testbed;Performance Decrement},
+  doi={10.1109/DCOSS-IoT65416.2025.00131}}
+
+@article{https://doi.org/10.1049/cvi2.12318,
+author = {Gadot, Tomer and Istrate, Ștefan and Kim, Hyungwon and Morris, Dan and Beery, Sara and Birch, Tanya and Ahumada, Jorge},
+title = {To crop or not to crop: Comparing whole-image and cropped classification on a large dataset of camera trap images},
+journal = {IET Computer Vision},
+volume = {18},
+number = {8},
+pages = {1193-1208},
+keywords = {computer vision, object detection},
+doi = {https://doi.org/10.1049/cvi2.12318},
+url = {https://ietresearch.onlinelibrary.wiley.com/doi/abs/10.1049/cvi2.12318},
+eprint = {https://ietresearch.onlinelibrary.wiley.com/doi/pdf/10.1049/cvi2.12318},
+abstract = {Abstract Camera traps facilitate non-invasive wildlife monitoring, but their widespread adoption has created a data processing bottleneck: a camera trap survey can create millions of images, and the labour required to review those images strains the resources of conservation organisations. AI is a promising approach for accelerating image review, but AI tools for camera trap data are imperfect; in particular, classifying small animals remains difficult, and accuracy falls off outside the ecosystems in which a model was trained. It has been proposed that incorporating an object detector into an image analysis pipeline may help address these challenges, but the benefit of object detection has not been systematically evaluated in the literature. In this work, the authors assess the hypothesis that classifying animals cropped from camera trap images using a species-agnostic detector yields better accuracy than classifying whole images. We find that incorporating an object detection stage into an image classification pipeline yields a macro-average F1 improvement of around 25\% on a large, long-tailed dataset; this improvement is reproducible on a large public dataset and a smaller public benchmark dataset. The authors describe a classification architecture that performs well for both whole and detector-cropped images, and demonstrate that this architecture yields state-of-the-art benchmark accuracy.},
+year = {2024}
+}
+
+@ARTICLE{7920364,
+  author={},
+  journal={IEEE Std 802.11ah-2016 (Amendment to IEEE Std 802.11-2016, as amended by IEEE Std 802.11ai-2016)}, 
+  title={IEEE Standard for Information technology--Telecommunications and information exchange between systems - Local and metropolitan area networks--Specific requirements - Part 11: Wireless LAN Medium Access Control (MAC) and Physical Layer (PHY) Specifications Amendment 2: Sub 1 GHz License Exempt Operation}, 
+  year={2017},
+  volume={},
+  number={},
+  pages={1-594},
+  keywords={IEEE Standards;Wireless LAN;Media Access Protocol;Physical layer;Licenses;OFDM;IEEE 802.11ah;long transmission range;low power consumption;MAC;medium access control;narrower bandwidth;OFDM;orthogonal frequency division multiplexing;PHY;physical layer;sub 1 GHz;wireless local area network;WLAN},
+  doi={10.1109/IEEESTD.2017.7920364}}
+
+@article{Newey2015,
+  author = {Newey, Scott and Davidson, Paul and Nazir, Sajid and Fairhurst, Gorry and Verdicchio, Fabio and Irvine, R. Justin and van der Wal, Ren{\'e}},
+  title = {Limitations of recreational camera traps for wildlife management and conservation research: A practitioner's perspective},
+  journal = {Ambio},
+  volume = {44},
+  number = {4},
+  pages = {624-635},
+  year = {2015},
+  doi = {10.1007/s13280-015-0713-1},
+  url = {https://doi.org/10.1007/s13280-015-0713-1}
+}
+
+@inproceedings{Lin2014,
+  author = {Lin, Tsung-Yi and Maire, Michael and Belongie, Serge and Hays, James and Perona, Pietro and Ramanan, Deva and Doll{\'a}r, Piotr and Zitnick, C. Lawrence},
+  title = {Microsoft COCO: Common Objects in Context},
+  booktitle = {Computer Vision -- ECCV 2014},
+  editor = {Fleet, David and Pajdla, Tomas and Schiele, Bernt and Tuytelaars, Tinne},
+  pages = {740-755},
+  publisher = {Springer International Publishing},
+  address = {Cham},
+  year = {2014},
+  doi = {10.1007/978-3-319-10602-1_48},
+  url = {https://doi.org/10.1007/978-3-319-10602-1_48}
+}
+
+@article{Ahumada2020,
+  author = {Ahumada, Jorge A. and Fegraus, Eric and Birch, Tanya and Flores, Nicole and Kays, Roland and O'Brien, Timothy G. and Palmer, Jonathan and Schuttler, Stephanie and Zhao, Jennifer Y. and Jetz, Walter and others},
+  title = {Wildlife Insights: A Platform to Maximize the Potential of Camera Trap and Other Passive Sensor Wildlife Data for the Planet},
+  journal = {Environmental Conservation},
+  volume = {47},
+  number = {1},
+  pages = {1-6},
+  year = {2020},
+  doi = {10.1017/S0376892919000298},
+  url = {https://doi.org/10.1017/S0376892919000298}
+}
+
+@article{Tan2022,
+  author = {Tan, Mengyu and Chao, Wentao and Cheng, Jo-Ku and Zhou, Mo and Ma, Yiwen and Jiang, Xinyi and Ge, Jianping and Yu, Lian and Feng, Limin},
+  title = {Animal Detection and Classification from Camera Trap Images Using Different Mainstream Object Detection Architectures},
+  journal = {Animals},
+  volume = {12},
+  number = {15},
+  pages = {1976},
+  year = {2022},
+  doi = {10.3390/ani12151976},
+  url = {https://doi.org/10.3390/ani12151976}
+}
+
+@article{Cavalcante2026,
+  author = {Cavalcante, Wallace and Oliveira, Jozias and de Andrade Fernandes, Rubens and Gondres Torn{\'e}, Israel},
+  title = {Smart Camera Traps in the Field: A Scoping Review of Architecture and Energy Evidence},
+  journal = {Journal of Low Power Electronics and Applications},
+  volume = {16},
+  number = {4},
+  pages = {48},
+  year = {2026},
+  doi = {10.3390/jlpea16040048},
+  url = {https://doi.org/10.3390/jlpea16040048}
+}
+
+@misc{SilexAP100AH,
+  author = {{サイレックス・テクノロジー株式会社}},
+  title = {AP-100AH 日本モデル｜IEEE 802.11ah(Wi-Fi HaLow)対応 アクセスポイント},
+  howpublished = {\url{https://www.silex.jp/products/accesspoint/list/ap100ah}},
+  note = {参照日：2026年12月16日}
+}
+
+@misc{NewracomNRC7394,
+  author = {{Newracom}},
+  title = {NRC7394},
+  howpublished = {\url{https://newracom.com/products/nrc7394}},
+  note = {参照日：2026年12月16日}
+}
+
+@misc{BeatCraftBC11AHA2,
+  author = {{株式会社ビート・クラフト}},
+  title = {802.11ah | Products | beatcraft},
+  howpublished = {\url{https://www.beatcraft.com/products/11ah-2024.html}},
+  note = {参照日：2026年12月16日}
+}
+
+@misc{LavistaFerres2026,
+  author = {Lavista Ferres, Juan M. and Chalmers, Carl and Demuro Segundo, Bruno and Miao, Zhongqi and Hernandez Celis, Andres and Alves Torres, Federico and Chacon Silva, Isai Daniel and Cintron Roman, Anthony and Kim, Allen and Machado, Meygha and Marotti, Luana and Michaels, Amy and Ruiz Lopez, Daniela and Romero, Catherine and Dodhia, Rahul and Becker-Reshef, Inbal and Arbelaez, Pablo},
+  title = {Project {SPARROW} and the Future of Conservation Technology},
+  howpublished = {arXiv:2606.00108},
+  year = {2026},
+  doi = {10.48550/arXiv.2606.00108},
+  url = {https://arxiv.org/abs/2606.00108}
+}
+
+@article{Hitchcock2026,
+  author = {Hitchcock, Kelly and Tollington, Simon and Yarnell, Richard W. and Williams, Leah J. and Hamill, Kat and Fergus, Paul},
+  title = {Optimizing the Accuracy and Efficiency of Camera Trap Image Analysis: Evaluating {AI} Model Performance and a Semi-Automated Workflow},
+  journal = {Remote Sensing},
+  volume = {18},
+  number = {3},
+  pages = {502},
+  year = {2026},
+  doi = {10.3390/rs18030502},
+  url = {https://doi.org/10.3390/rs18030502}
+}
+
+@article{MuleroPazmany2025,
+  author = {Mulero-P{\'a}zm{\'a}ny, Margarita and Hurtado, Sandro and Barba-Gonz{\'a}lez, Crist{\'o}bal and Antequera-G{\'o}mez, Mar{\'i}a Luisa and D{\'i}az-Ruiz, Francisco and Real, Raimundo and Navas-Delgado, Ismael and Aldana-Montes, Jos{\'e} F.},
+  title = {Addressing significant challenges for animal detection in camera trap images: a novel deep learning-based approach},
+  journal = {Scientific Reports},
+  volume = {15},
+  pages = {16191},
+  year = {2025},
+  doi = {10.1038/s41598-025-90249-z},
+  url = {https://doi.org/10.1038/s41598-025-90249-z}
+}
+
+@article{Adami2021,
+  author = {Adami, Davide and Ojo, Mike O. and Giordano, Stefano},
+  title = {Design, Development and Evaluation of an Intelligent Animal Repelling System for Crop Protection Based on Embedded Edge-{AI}},
+  journal = {IEEE Access},
+  volume = {9},
+  pages = {132125-132139},
+  year = {2021},
+  doi = {10.1109/ACCESS.2021.3114503},
+  url = {https://doi.org/10.1109/ACCESS.2021.3114503}
+}
+
+@inproceedings{Takagi2019,
+  author = {Takagi, Masanori and Hirano, Ryu},
+  title = {Proposal and Evaluation of A Method for Automatically Classifying Images of Agricultural Work and Animals Acquired with Motion Sensor Cameras},
+  booktitle = {Proceedings of the 2019 IEEE 2nd International Conference on Information and Computer Technologies (ICICT)},
+  pages = {102-108},
+  year = {2019},
+  url = {https://ieeexplore.ieee.org/xpl/tocresult.jsp?isnumber=8710850}
+}
+
+@article{Rahman2026Sensors,
+  author = {Rahman, Md Auhidur and Marku, Ervisa and Mathew, Sunil and Adami, Davide and Pagano, Michele and Giordano, Stefano},
+  title = {Sustainable Hierarchical Networking for Extreme-Edge {AI}-Based Wildlife Monitoring in Resource-Constrained Environments},
+  journal = {Sensors},
+  volume = {26},
+  number = {18},
+  pages = {5942},
+  year = {2026},
+  doi = {10.3390/s26185942},
+  url = {https://doi.org/10.3390/s26185942}
+}
+

@@ -1430,13 +1430,51 @@ def analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dict
     return result
 
 
+def correct_vertical_stripes(image):
+    """Estimate persistent narrow column offsets, preserving broad scene structure."""
+    import numpy as np
+
+    height, width = image.shape[:2]
+    if height < 96 or width < 16:
+        return None
+    # Sample across the frame. Only accept offsets repeated across vertical bands.
+    rows = np.linspace(0, height - 1, min(height // 12, 40) * 12, dtype=int)
+    samples = image[rows].astype(np.float32)
+    residual = samples - cv2.blur(samples, (7, 1), borderType=cv2.BORDER_REPLICATE)
+    bands = np.median(residual.reshape(12, -1, width, 3), axis=1)
+    offset = np.median(bands, axis=0)
+    agreement = (bands * np.sign(offset) > 0.5).sum(axis=0)
+    offset[agreement < 8] = 0
+    offset[:3] = offset[-3:] = 0
+    strength = float(np.mean(np.abs(offset)))
+    if strength < 0.8:
+        return None
+    # Signed, saturated subtraction. Limit changes even on tall tree trunks.
+    delta = np.clip(np.rint(offset), -12, 12).astype(np.int16)
+    corrected = cv2.subtract(image, np.broadcast_to(delta, image.shape), dtype=cv2.CV_8U)
+    return corrected, strength
+
+
 def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dict:
     if source == "pi":
         model.conf = 0.1
     else:
         model.conf = 0.25
         
-    results = model(image_path)
+    corrected = None
+    cameras = os.getenv("CLOUD_DESTRIPE_CAMERAS", "")
+    if source == "pi" and cameras and filename.split("_", 1)[0].upper() in {
+        c.strip().upper() for c in cameras.split(",") if c.strip()
+    }:
+        try:
+            correction = correct_vertical_stripes(cv2.imread(image_path))
+            if correction is not None:
+                corrected, strength = correction
+                logger.info("Destripe %s strength=%.2f", filename, strength)
+        except (ValueError, AttributeError, cv2.error) as exc:
+            logger.warning("Destripe skipped for %s: %s", filename, exc)
+    # YOLOv5 AutoShape expects RGB arrays. Keep BGR for the processed JPEG.
+    results = model(image_path if corrected is None else cv2.cvtColor(corrected, cv2.COLOR_BGR2RGB))
 
     detected_targets = {}
     draw_boxes = False
@@ -1498,9 +1536,9 @@ def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dic
     os.makedirs(proc_cam_dir, exist_ok=True)
     annotated_path = os.path.join(proc_cam_dir, filename)
 
-    if draw_boxes:
+    if draw_boxes or corrected is not None:
         try:
-            img = cv2.imread(image_path)
+            img = corrected if corrected is not None else cv2.imread(image_path)
             for index, row in df.iterrows():
                 cls = int(row['class'])
                 if cls in TARGET_CLASSES:
@@ -1521,7 +1559,7 @@ def _analyze_image_for_cycle(image_path: str, filename: str, source: str) -> dic
 
             if not cv2.imwrite(annotated_path, img):
                 raise OSError('Failed to write annotated JPEG')
-            logger.info(f"Target detected! Saved annotated image to {annotated_path}")
+            logger.info(f"Saved processed image to {annotated_path}")
         except Exception as e:
             logger.error(f"Failed to annotate: {e}")
             import shutil

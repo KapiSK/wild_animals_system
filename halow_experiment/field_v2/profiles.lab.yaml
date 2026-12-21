@@ -1,0 +1,25 @@
+# これまでの室内測定時の配線例。各Piで doctor を実行し、現在のIPと照合する。
+site: null
+tx_height_m: null
+rx_height_m: null
+profiles:
+  s:
+    label: BR-100AH
+    tx_ip: 192.168.50.20
+    tx_if: eth0
+    rx_ip: 192.168.50.10
+    rx_if: eth0
+    bandwidth_mhz: 1
+    ap_duty_window_s: 1
+    station_duty_window_s: 1
+    notes: null
+  b:
+    label: BeatCraft
+    tx_ip: 192.168.50.3
+    tx_if: wlan0
+    rx_ip: 192.168.50.10
+    rx_if: eth0
+    bandwidth_mhz: 1
+    ap_duty_window_s: 1
+    station_duty_window_s: null
+    notes: null

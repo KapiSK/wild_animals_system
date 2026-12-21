@@ -6,7 +6,7 @@ import re
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -26,8 +26,29 @@ class PersonBoxes(unittest.TestCase):
         ns = dict(os=os, cv2=cv2, re=re, model=self.model, TARGET_CLASSES=[0, 1],
                   logger=logging.getLogger(__name__), PROCESSED_DIR=str(self.root),
                   extract_cycle_id=lambda n: 'cam_1', get_camera_id=lambda n: n)
-        exec(compile(ast.Module(body=[fn], type_ignores=[]), str(src), 'exec'), ns)
+        filt = next(node for node in tree.body if getattr(node, 'name', '') == 'correct_vertical_stripes')
+        exec(compile(ast.Module(body=[filt, fn], type_ignores=[]), str(src), 'exec'), ns)
         self.analyze = ns[fn.name]
+
+    @patch.dict(os.environ, CLOUD_DESTRIPE_CAMERAS='cam')
+    def test_stripes_without_detections(self):
+        img = np.full((160, 320, 3), (40, 80, 120), dtype=np.uint8)
+        img[:, ::4] += 12
+        self.assertTrue(cv2.imwrite(str(self.raw), img))
+        raw = self.raw.read_bytes()
+        df = SimpleNamespace(iterrows=lambda: iter([]))
+        self.model.return_value.pandas.return_value = SimpleNamespace(xyxy=[df], xyxyn=[df])
+        for cam, source in [('other', 'pi'), ('cam', 'satos'), ('cam', 'pi')]:
+            result = self.analyze(str(self.raw), cam + '_20261217072205_0026_3d.jpg', source)
+            output = Path(result['annotated_path'])
+            if cam == 'cam' and source == 'pi':
+                rgb = self.model.call_args.args[0]
+                self.assertGreater(rgb[:, :, 0].mean(), rgb[:, :, 2].mean())
+                self.assertLess(cv2.imread(str(output))[:, :, 1].std(), img[:, :, 1].std())
+            else:
+                self.model.assert_called_with(str(self.raw))
+                self.assertEqual(output.read_bytes(), raw)
+            self.assertEqual(self.raw.read_bytes(), raw)
 
     def run_frame(self, source, classes):
         rows = [{'class': c, 'name': ['animal', 'person', 'vehicle'][c], 'confidence': .91,

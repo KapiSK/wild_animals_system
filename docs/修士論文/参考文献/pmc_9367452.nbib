@@ -1,0 +1,129 @@
+PMID- 35953964
+OWN - NLM
+STAT- PubMed-not-MEDLINE
+LR  - 20220815
+IS  - 2076-2615 (Print)
+IS  - 2076-2615 (Electronic)
+IS  - 2076-2615 (Linking)
+VI  - 12
+IP  - 15
+DP  - 2022 Aug 4
+TI  - Animal Detection and Classification from Camera Trap Images Using Different 
+      Mainstream Object Detection Architectures.
+LID - 10.3390/ani12151976 [doi]
+LID - 1976
+AB  - Camera traps are widely used in wildlife surveys and biodiversity monitoring. 
+      Depending on its triggering mechanism, a large number of images or videos are 
+      sometimes accumulated. Some literature has proposed the application of deep 
+      learning techniques to automatically identify wildlife in camera trap imagery, 
+      which can significantly reduce manual work and speed up analysis processes. 
+      However, there are few studies validating and comparing the applicability of 
+      different models for object detection in real field monitoring scenarios. In this 
+      study, we firstly constructed a wildlife image dataset of the Northeast Tiger and 
+      Leopard National Park (NTLNP dataset). Furthermore, we evaluated the recognition 
+      performance of three currently mainstream object detection architectures and 
+      compared the performance of training models on day and night data separately 
+      versus together. In this experiment, we selected YOLOv5 series models 
+      (anchor-based one-stage), Cascade R-CNN under feature extractor HRNet32 
+      (anchor-based two-stage), and FCOS under feature extractors ResNet50 and 
+      ResNet101 (anchor-free one-stage). The experimental results showed that 
+      performance of the object detection models of the day-night joint training is 
+      satisfying. Specifically, the average result of our models was 0.98 mAP (mean 
+      average precision) in the animal image detection and 88% accuracy in the animal 
+      video classification. One-stage YOLOv5m achieved the best recognition accuracy. 
+      With the help of AI technology, ecologists can extract information from masses of 
+      imagery potentially quickly and efficiently, saving much time.
+FAU - Tan, Mengyu
+AU  - Tan M
+AD  - Ministry of Education Key Laboratory for Biodiversity Science and Engineering, 
+      National Forestry and Grassland Administration Key Laboratory for Conservation 
+      Ecology of Northeast Tiger and Leopard National Park, Northeast Tiger and Leopard 
+      Biodiversity National Observation and Research Station, National Forestry and 
+      Grassland Administration Amur Tiger and Amur Leopard Monitoring and Research 
+      Center, College of Life Sciences, Beijing Normal University, Beijing 100875, 
+      China.
+FAU - Chao, Wentao
+AU  - Chao W
+AUID- ORCID: 0000-0003-4261-4089
+AD  - School of Artificial Intelligence, Beijing Normal University, Beijing 100875, 
+      China.
+FAU - Cheng, Jo-Ku
+AU  - Cheng JK
+AD  - School of Mathematical Sciences, Beijing Normal University, Beijing 100875, 
+      China.
+FAU - Zhou, Mo
+AU  - Zhou M
+AD  - School of Mathematical Sciences, Beijing Normal University, Beijing 100875, 
+      China.
+FAU - Ma, Yiwen
+AU  - Ma Y
+AD  - Ministry of Education Key Laboratory for Biodiversity Science and Engineering, 
+      National Forestry and Grassland Administration Key Laboratory for Conservation 
+      Ecology of Northeast Tiger and Leopard National Park, Northeast Tiger and Leopard 
+      Biodiversity National Observation and Research Station, National Forestry and 
+      Grassland Administration Amur Tiger and Amur Leopard Monitoring and Research 
+      Center, College of Life Sciences, Beijing Normal University, Beijing 100875, 
+      China.
+FAU - Jiang, Xinyi
+AU  - Jiang X
+AD  - School of Mathematical Sciences, Beijing Normal University, Beijing 100875, 
+      China.
+FAU - Ge, Jianping
+AU  - Ge J
+AD  - Ministry of Education Key Laboratory for Biodiversity Science and Engineering, 
+      National Forestry and Grassland Administration Key Laboratory for Conservation 
+      Ecology of Northeast Tiger and Leopard National Park, Northeast Tiger and Leopard 
+      Biodiversity National Observation and Research Station, National Forestry and 
+      Grassland Administration Amur Tiger and Amur Leopard Monitoring and Research 
+      Center, College of Life Sciences, Beijing Normal University, Beijing 100875, 
+      China.
+FAU - Yu, Lian
+AU  - Yu L
+AD  - School of Mathematical Sciences, Beijing Normal University, Beijing 100875, 
+      China.
+FAU - Feng, Limin
+AU  - Feng L
+AUID- ORCID: 0000-0001-9526-1681
+AD  - Ministry of Education Key Laboratory for Biodiversity Science and Engineering, 
+      National Forestry and Grassland Administration Key Laboratory for Conservation 
+      Ecology of Northeast Tiger and Leopard National Park, Northeast Tiger and Leopard 
+      Biodiversity National Observation and Research Station, National Forestry and 
+      Grassland Administration Amur Tiger and Amur Leopard Monitoring and Research 
+      Center, College of Life Sciences, Beijing Normal University, Beijing 100875, 
+      China.
+LA  - eng
+GR  - 31670537/National Natural Science Foundation of China/
+GR  - 2019FY101700/National Scientific and Technical Foundation Project of China/
+GR  - (2017)/National Forestry and Grassland Administration/
+GR  - (2016)/Cyrus Tang Foundation/
+GR  - BNUXKJC1921/BNU Interdisciplinary Research Foundation for the First-Year Doctoral 
+      Candidates/
+PT  - Journal Article
+DEP - 20220804
+PL  - Switzerland
+TA  - Animals (Basel)
+JT  - Animals : an open access journal from MDPI
+JID - 101635614
+PMC - PMC9367452
+OTO - NOTNLM
+OT  - animal identification
+OT  - camera trap
+OT  - deep learning
+OT  - object detection
+COIS- The authors declare no conflict of interest.
+EDAT- 2022/08/13 06:00
+MHDA- 2022/08/13 06:01
+PMCR- 2022/08/04
+CRDT- 2022/08/12 01:02
+PHST- 2022/06/15 00:00 [received]
+PHST- 2022/07/23 00:00 [revised]
+PHST- 2022/08/02 00:00 [accepted]
+PHST- 2022/08/12 01:02 [entrez]
+PHST- 2022/08/13 06:00 [pubmed]
+PHST- 2022/08/13 06:01 [medline]
+PHST- 2022/08/04 00:00 [pmc-release]
+AID - ani12151976 [pii]
+AID - animals-12-01976 [pii]
+AID - 10.3390/ani12151976 [doi]
+PST - epublish
+SO  - Animals (Basel). 2022 Aug 4;12(15):1976. doi: 10.3390/ani12151976.

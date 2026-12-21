@@ -1,0 +1,30 @@
+
+function piResponse() {
+		piSetCookie('visitor_id760463', '2218675218', 3650);
+			piSetCookie('visitor_id760463-hash', '2821ac06c885be75a9c888456725f53f2c1097ddab27c3193f6a8a894a8e44b4f4be01b5cff1d2bb11e9327b3f86bd7a43c35c99', 3650);
+		
+		if (document.location.protocol != "https:" || (document.location.protocol == "https:" && true)) {
+		var analytics_link = document.location.protocol + "//" + "go.silex.jp/analytics?";
+		pi.tracker.visitor_id='2218675218';
+
+				pi.tracker.visitor_id_sign='2821ac06c885be75a9c888456725f53f2c1097ddab27c3193f6a8a894a8e44b4f4be01b5cff1d2bb11e9327b3f86bd7a43c35c99';
+		
+				pi.tracker.campaign_id='2523';
+		
+		var variables = 'conly=true';
+		for (property in pi.tracker) {
+					variables += "&" + property + "=" + encodeURIComponent(pi.tracker[property]);
+				}
+		var headID = document.getElementsByTagName("head")[0];
+		piScriptObj[piScriptNum] = document.createElement('script');
+		piScriptObj[piScriptNum].type = 'text/javascript';
+		piScriptObj[piScriptNum].src = analytics_link + variables;
+		headID.appendChild(piScriptObj[piScriptNum]);
+		piScriptObj[piScriptNum].onload = function() { return; }
+	}
+	}
+piResponse();
+
+
+
+

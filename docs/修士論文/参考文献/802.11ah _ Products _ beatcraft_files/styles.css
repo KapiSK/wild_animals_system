@@ -1,0 +1,1128 @@
+/*  ################################################################
+
+    Author:
+    URL:
+
+    Project Name:
+    Version: 1.0
+    URL:
+
+	藍を活かしたモダンな和
+	瑠璃色RGB(0, 84, 167) #0054a7
+	炭灰色　RGB(170, 171, 171) #aaabab
+
+################################################################# */
+
+/* ------------------------------------------
+                  COMMON
+------------------------------------------ */
+
+body {
+    padding-top: 80px;
+    font:15px 'Lucida Grande','Hiragino Kaku Gothic ProN', Meiryo, sans-serif;
+    color: #111;
+    line-height: 1.6;
+}
+
+a {
+    /*color: #5F76A6;*/
+	color: #0054a7; /*瑠璃色*/
+}
+
+header {
+
+}
+
+.navbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    margin-bottom: 0;
+    padding: 1em 0;
+    border-radius: 0;
+    border-bottom: solid 1px #e9e9e9;
+	background: rgba(0, 84, 167, 0.88); /*瑠璃色*/
+    /*background: rgba(255,255,255,0.88);*/
+    z-index: 1000;
+    transition :all 0.2s ease-in-out 0s;
+}
+
+/* navbarの字を白抜き*/
+.navbar a {
+	color: #fff;
+}
+
+.sticky {
+    padding: 0.25em 0;
+    /*background: rgba(255,255,255,0.98);*/
+	background: rgba(0, 84, 167, 0.98); /*瑠璃色*/
+}
+
+.navbar h1 {
+    text-align: left;
+}
+
+.navbar h1 img {
+    transition :all 0.2s ease-in-out 0s;
+}
+
+.sticky h1 img {
+    transform :scale(0.8);
+}
+
+.navbar-header {
+    margin: 0;
+}
+
+.logo_images {
+    width: auto;
+    height: 50px;
+}
+
+.navbar-collapse {
+    padding-left: 0;
+    padding-right: 0;
+}
+
+.navbar-nav > li {
+    padding: 5px 0;
+}
+
+.navbar-nav > li > a {
+    padding: 10px 12px;
+}
+
+.navbar-nav li > a:hover {
+    background: rgb(170, 171, 171);　/*炭灰色*/
+	/*background: rgb(247, 187, 162); *//*薄桜*/
+	
+}
+
+.navbar-nav li > a:active {
+    background: rgb(170, 171, 171);　/*炭灰色*/
+	/*background: rgb(247, 187, 162);*/　/*薄桜*/
+}
+
+
+.navbar-nav li.active > a {
+    background: rgb(170, 171, 171);　/*炭灰色*/
+	/*background: rgb(247, 187, 162);　*//*薄桜*/
+    color: #111;
+}
+
+.mt-dropdown-menu {
+    padding: 0;
+    overflow: hidden;
+    width: auto;
+    max-width: 400px;
+    min-width: 0px;
+}
+
+.mt-dropdown-menu li a {
+    padding: 8px 16px;
+    display: block;
+    clear: both;
+    font-weight: 400;
+    line-height: 1.42857143;
+    color: #333;
+    white-space: nowrap;
+}
+
+.mt-dropdown-menu li .nolink {
+    padding: 8px 16px;
+    display: block;
+    clear: both;
+    font-weight: 400;
+    line-height: 1.42857143;
+    cursor: default;
+    white-space: nowrap;
+    color: #cccccc;
+}
+.mt-dropdown-menu li.catdepth-2 .nolink, .mt-dropdown-menu li.catdepth-3 .nolink {
+  color: rgb(112, 172, 206);
+}
+
+.navbar-nav>li>.dropdown-menu li:last-child {
+  padding-bottom: 4px;
+}
+
+/*bootstrap.min.cssの上書き*/
+.nav .open>a, .nav .open>a:hover, .nav .open>a:focus {
+    background-color: #aaabab;
+    border-color:  #aaabab;
+}
+
+
+  
+/*サブカテゴリ対応追加*/
+.mt-dropdown-menu li ul {
+    list-style: none;
+    padding: 0px;
+}
+
+.folder-open {
+    list-style-type: none;
+    padding-left: 0px;
+}
+.folder-open li {
+    padding: 8px 8px 0px 8px;
+}
+
+.folder-open > li > a {
+    line-height: 1.42857143;
+    text-decoration: none;
+    color: #333;
+    margin: -4px -8px;
+}
+
+#localnavi nav .sub-folder ul {
+    list-style-type: none;
+    padding-left: 16px;
+}
+
+#localnavi nav .sub-folder li, #localnavi nav .dropdown-menu li {
+  padding: 0px;
+}
+
+#localnavi nav .dropdown-menu li a {
+  padding: 8px 16px;
+}
+
+#localnavi nav .sub-folder li a {
+  padding: 8px 16px;
+  margin-left: -8px;
+}
+
+#localnavi nav .sub-folder li.folder-label {
+  padding: 8px 8px 8px 0px;
+  color: #666;
+}
+#localnavi nav .sub-folder li.folder-label::after {
+  content: "\f0d7";
+  color: #666;
+  margin-left: 0.5rem;
+  display: inline-block;
+  font-family: "Font Awesome 5 Free";
+  font-weight: 900;
+  font-size: inherit;
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.bread-open > li > a {
+    color: #333;
+}
+
+.bread-open>.active>a, .bread-open>.active>a:hover, .bread-open>.active>a:focus {
+    color: #fff;
+    text-decoration: none;
+    background-color: #428bca;
+    outline: 0;
+}
+
+.dropdown-toggle i {
+    padding-left: 0.5em;
+    font-size: 72%;
+}
+
+ul.header-socialbtn {
+    float: right;
+    margin-bottom: 0;
+    padding-left: 1em;
+}
+
+
+ul.header-socialbtn li {
+    display: inline-block;
+    padding: 10px 0;
+    list-style: none;
+    line-height: 20px;
+} 
+
+ul.header-socialbtn li a {
+    min-width: 30px;
+    display: inline-block;
+    padding: 5px 0;
+    color: #fff;
+    text-align: center;
+}
+
+ul.header-socialbtn li.twitter a {
+    background: #00B6F1;
+}
+
+ul.header-socialbtn li.facebook a {
+    background: #3B599C;
+}
+
+footer {
+    padding: 15px 0;
+/*    background: #111; */
+	background: #aaabab;　/*炭灰色*/
+    font-size: 86%;
+    color: #fff;
+}
+
+#footer-navi li {
+    display: inline-block;
+    list-style: none;
+}
+
+#footer-navi li a {
+    display: inline-block;
+    padding: 0 0 0 10px;
+    color: #fff;
+}
+
+/* ------------------------------------------
+             CONTENT COMMON STYLES
+------------------------------------------ */
+
+#content {
+    padding: 2em 0;
+}
+
+#content article h1 {
+    margin: 0 0 15px 0;
+    font-size: 30px;
+}
+
+#content article h2 {
+    font-size: 25px;
+}
+
+#content article h3 {
+    font-size: 20px;
+}
+
+#content article h4 {
+    font-weight: bold;
+}
+
+#content article p {
+    margin-bottom: 1em;
+}
+
+#content article .row {
+    margin-bottom: 1em;
+}
+
+/* ------------------------------------------
+                 LOWER CONTENT
+------------------------------------------ */
+
+#mainvisual-lower {
+    position: relative;
+    padding: 3.5em 0;
+/*
+    background: url('https://www.beatcraft.com/images/bg-top-main.jpg') no-repeat center bottom;
+*/
+	background-size: cover;
+    color: #fff;
+    text-shadow: 0 1px 0px #000;
+}
+
+#mainvisual-lower .overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+/*    background: rgba(95,118,166,0.8);*/
+	background: rgba(0, 84, 167, 0.8);　　/*瑠璃色*/
+}
+
+#mainvisual-lower .row {
+    display: table;
+    width: 100%;
+}
+
+#mainvisual-lower .row .col-sm-12 {
+    display: table-cell;
+    width: 100%;
+    vertical-align: middle;
+}
+
+#mainvisual-lower.webpage-header .container {
+  max-width: 960px;
+}
+
+#mainvisual-lower h2 {
+    margin: 0;
+    font-size: 40px;
+}
+
+#mainvisual-lower.entry-header h2::before {
+    content: "\f02d";
+    font-family: "Font Awesome 5 Free";
+    padding-right: 10px;
+    font-weight: 900;
+}
+#mainvisual-lower.webpage-header h2::before {
+    content: "\f02b";
+    font-family: "Font Awesome 5 Free";
+    padding-right: 10px;
+    font-weight: 900;
+}
+
+#localnavi {
+    background: #f6f6f6;
+    border-bottom: solid 1px #e9e9e9;
+}
+
+#localnavi nav {
+    border-left: solid 1px #e9e9e9;
+}
+
+#localnavi nav ul {
+    margin: 0;
+    padding: 0;
+    text-align: left;
+}
+
+#localnavi nav li {
+    display: inline-block;
+    list-style: none;
+    float: left;
+    position:relative;
+}
+
+#localnavi nav li a {
+    position: relative;
+    display: inline-block;
+    padding: 10.5px 1.5em;
+    border-right: solid 1px #e9e9e9;
+}
+
+#localnavi nav li.home a {
+    padding: 10.5px 1em 10.5px ;
+}
+
+#localnavi nav li a:hover {
+    background: #fff;
+    text-decoration: none;
+}
+
+#localnavi nav li span {
+    display: inline-block;
+    padding: 10.5px 1.5em;
+    background: #fff;
+    border-right: solid 1px #e9e9e9;
+}
+
+#localnavi nav li.pagetop span {
+    position: relative;
+}
+
+#localnavi nav li a:before {
+    border:11px solid transparent;
+    border-left-color:#f6f6f6;
+    border-right-width:0;
+    border-top-width: 23px;
+    border-bottom-width: 23px;
+    right:-10px;
+    content:"";
+    display:block;
+    top: 0;
+    position:absolute;
+    width:0;
+    z-index:1;
+}
+
+#localnavi nav li a:after {
+    border:11px solid transparent;
+    border-left-color:#e9e9e9;
+    border-right-width:0;
+    border-top-width: 23px;
+    border-bottom-width: 23px;
+    right:-11px;
+    content:"";
+    display:block;
+    top:0;
+    position:absolute;
+    width:0;
+}
+
+#localnavi nav li a:hover:before {
+    border-left-color:#fff;
+}
+
+#localnavi nav li.pagetop ul li {
+    display: block;
+    float: none;
+}
+
+#localnavi nav li.pagetop ul li a {
+    display: block;
+    border-right: none;
+}
+
+#localnavi nav li.pagetop ul li a:hover {
+	background: #aaabab;  /*スミ・グレイ*/
+	/*background: rgb(247, 187, 162);*/　/*薄桜*/
+/*	background: #f6f6f6;*/
+}
+
+#localnavi nav li.pagetop ul li.active a:hover {
+	background:   #aaabab;  /*スミ・グレイ*/
+	/*background: rgb(247, 187, 162);　*//*薄桜*/
+/*    background: #428bca; */
+}
+
+#localnavi nav li.pagetop ul li a:before,
+#localnavi nav li.pagetop ul li a:after {
+    display: none;
+}
+
+.breadcrumb {
+    background-color: #none;
+    border-radius: 0;
+    list-style: none outside none;
+    margin-bottom: 0;
+    padding: 0;
+}
+
+#blog-primary-content {
+    padding-left: 0;
+}
+
+#entry-list article {
+    margin-bottom: 3em;
+    padding-bottom: 3em;
+    border-bottom: solid 1px #e9e9e9;
+}
+
+#entry-list figure {
+    width: 300px;
+    float: right;
+    margin-left: 2em;
+    margin-bottom: 1em;
+}
+
+#entry-list figure img {
+    border: solid 1px #e9e9e9;
+}
+
+.entry-meta {
+    margin-bottom: 1em;
+    font-size: 86%;
+}
+
+.entry-meta time {
+    display: inline-block;
+    margin-right: 0.5em;
+    padding: 0.2em 0.3em 0.2em 0.5em;
+	background: #f1f1f1;
+}
+
+.entry-meta time span {
+    display: inline-block;
+}
+
+.entry-meta time span.year {
+    padding-right: 0.3em;
+}
+
+.entry-meta time span.monthday {
+    padding: 0.2em 0.5em;
+    background: #fff;
+}
+
+.entry-meta .category {
+    padding: 0.5em 0.8em;
+    margin: 0 2px;
+	background: #f7bba2;
+/*    background: #88cfc5; */
+    color: #fff;
+}
+
+.entry-excerpt {
+    margin-bottom: 1em;
+}
+
+.pagemore {
+    text-align: left;
+}
+
+#content #entry-list h1 {
+    margin-bottom: 15px;
+    font-size: 20px;
+    color: #111;
+}
+
+#sidebar nav {
+    margin-bottom: 2em;
+    padding-bottom: 2em;
+    border-bottom: solid 3px #e9e9e9;
+}
+
+#sidebar h1 {
+    margin: 0 0 20px 0;
+    font-size: 15px;
+    font-weight: bold;
+}
+
+
+#sidebar ul {
+    margin: 12px 0 auto 12px;
+    padding: 0;
+    list-style-type: none;
+}
+
+#sidebar ul li {
+    margin-bottom: 0.7em;
+    padding-bottom: 0.7em;
+    margin: 0px 0px 12px 0px;
+    border-bottom: solid 1px #e9e9e9;
+}
+
+#sidebar ul li:last-of-type {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+#sidebar .group > ul > li {
+  margin-bottom: 24px;
+}
+
+h1.page-title {
+    margin: 0 0 1em 0;
+}
+
+/* ------------------------------------------
+                 ENTRY DETAIL
+------------------------------------------ */
+
+#entry-detail figure {
+    margin-bottom: 2em;
+}
+
+#entry-detail img {
+    max-width: 100%;
+    height: auto;
+}
+
+/* ------------------------------------------
+                    figure
+------------------------------------------ */
+
+figure figcaption {
+    font-size: 0.75em;
+    margin-top: 4px;
+}
+figure.mt-figure-center figcaption {
+    text-align: center;
+}
+
+/* ------------------------------------------
+                    BTN
+------------------------------------------ */
+
+.btn-primary {
+    /*background: #5F76A6;*/ /*「この記事の詳細を見る」*/
+	background: #0054A7;
+}
+
+.btn-primary:hover {
+    /*background: #738ABA;*/
+	background: rgba(0, 84, 167, 0.7);
+	/*background: rgba(247, 187, 162, 0.7); *//*薄桜*/
+    /*border-color: #738ABA;*/
+	border-color: #0054A7;
+}
+
+.btn-secondary {
+    background: #f1f1f1;
+    border-color: #e1e1e1;
+}
+
+.btn-secondary:hover {
+    background: #f9f9f9;
+    border-color: #e9e9e9;
+}
+
+.btn-info {
+    background: #60A79D;
+    border-color: #60A79D;
+}
+
+.btn-info:hover {
+    background: #74BBB1;
+    border-color: #74BBB1;
+}
+
+.btn-success {
+    background: #60A79D;
+    border-color: #60A79D;
+}
+
+.btn-success:hover {
+    background: #74BBB1;
+    border-color: #74BBB1;
+}
+
+/* ------------------------------------------
+                    TOP
+------------------------------------------ */
+
+body#sitetop {
+    padding-top: 0;
+}
+
+#mainvisual {
+    width: 100%;
+    min-height: 300px;
+    padding: 8em 0 3em 0;
+/* 
+    background: url('https://www.beatcraft.com/images/bg-top-main.jpg') no-repeat center bottom;
+*//* 写真を除去*/
+	background-size: cover;
+    text-align: center;
+/*
+	border-bottom: solid 1px #e9e9e9;
+*//*画面の横線除去*/
+}
+
+#mainvisual h2 {
+    margin: 0 0 20px 0;
+}
+
+#mainvisual #main-text {
+    margin-bottom: 2em;
+}
+
+#mainvisual .mv_logo {
+    max-height: 280px;
+    height: auto;
+}
+
+#top-about .webpages {
+    padding: 3em 0;
+    border-bottom: solid 1px #f1f1f1;
+}
+
+#top-about .webpages:nth-child(even) {
+    background: #F5F7FA;
+}
+
+#top-about .webpages .row {
+  margin-bottom: 2em;
+}
+
+#top-about .webpages h3 {
+    margin: 0 0 15px 0;
+    text-align: center;
+    font-size: 40px;
+}
+#top-about .webpages h4 {
+  font-size: 2rem;
+  position: relative;
+  line-height: 1.5;
+  padding: 0 0 0 2.5rem;
+}
+#top-about .webpages h4:before {
+  content: "\f02b";
+  font-family: "Font Awesome 5 Free";
+  margin-right: 1rem;
+  font-size: 2rem;
+  font-weight: 900;
+  position: absolute;
+  left: 0;
+}
+
+#top-about .webpages p.webpage-lead {
+    margin-bottom: 2em;
+    text-align: center;
+}
+
+#top-about .webpages i {
+    padding-right: 0.2em;
+}
+
+#top-about .webpages .page-detail {
+    text-align: center;
+}
+
+#top-about .webpages .page-detail .btn {
+    width: 100%;
+}
+
+#top-news {
+    padding: 3em 0;
+	 background: #fff;
+/*    background: #2E3B53; */
+    color: #fff;
+}
+
+#top-news h3 {
+    font-size: 40px;
+    margin: 0 0 25px 0;
+    text-align: center;
+}
+
+#top-news a:hover {
+    color: #5f76a6;
+    text-decoration: none;
+}
+
+#top-news figure {
+  display: flex;
+  height: 150px;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+#top-news figure img {
+	width: 100%;
+	height: auto;
+	object-fit: cover;
+}
+
+#top-news .entry-detail {
+    padding: 1em;
+    background-color: #fff;
+/*Add Border*/
+	border: 1px solid #f1f1f1;
+}
+
+#top-news h1 {
+    margin: 0 0 0.5em 0;
+    font-size: 2rem;
+    line-height: 1.25;
+}
+
+#top-news p {
+    margin: 0;
+}
+
+#top-news p.entry-excerpt {
+    font-size: 86%;
+}
+
+#top-news .top-newslist {
+    margin-top: 2em;
+    text-align: center;
+}
+
+/* ------------------------------------------
+               STYLE FOR TABLET
+------------------------------------------ */
+
+@media screen and (max-width:767px){
+
+img {
+    max-width: 100%;
+}
+
+header {
+    margin-bottom: 5px;
+}
+
+.container > .navbar-header {
+    position: relative;
+    width: 100%;
+    margin: 0;
+    text-align: center;
+}
+
+.container .navbar-header a {
+  width: 90%;
+  display: block;
+}
+
+.navbar-nav {
+    margin: 0;
+    border: solid 1px #f1f1f1;
+}
+
+.navbar-nav > li {
+    padding: 0;
+}
+
+button.navbar-toggle {
+    position: absolute;
+    right: 0;
+    top: 0;
+    padding: 8px 11px;
+    margin-right: 0;
+    background: #f6f6f6;
+    border: solid 1px #f1f1f1;
+    border-radius: 3px;
+    font-size: 15px;
+}
+
+.container>.navbar-collapse {
+    margin: 0;
+}
+
+ul.header-socialbtn {
+    float: none;
+    margin: 0;
+    padding: 0;
+    text-align: center;
+}
+
+.col-sm-1, .col-sm-2, .col-sm-3, .col-sm-4, .col-sm-5, .col-sm-6, .col-sm-7, .col-sm-8, .col-sm-9, .col-sm-10, .col-sm-11, .col-sm-12 {
+    margin-bottom: 3em;
+}
+
+section .col-sm-1:last-of-type, section .col-sm-2:last-of-type, section .col-sm-3:last-of-type, section .col-sm-4:last-of-type, section .col-sm-5:last-of-type, section .col-sm-6:last-of-type, section .col-sm-7:last-of-type, section .col-sm-8:last-of-type, section .col-sm-9:last-of-type, section .col-sm-10:last-of-type, section .col-sm-11:last-of-type, section .col-sm-12:last-of-type {
+    margin-bottom: 0;
+}
+
+#top-about .webpages .row {
+  margin-bottom: 3em;
+}
+
+#top-about .webpages .col-sm-3 {
+  width: 100%;
+}
+
+#top-news figure {
+  height: 320px;
+}
+
+#footer-logoarea {
+    text-align: center;
+}
+
+#footer-navi ul.pull-right {
+    float: none !important;
+    padding: 0;
+    text-align: center;
+}
+
+footer .col-sm-6 {
+    margin-bottom: 0;
+}
+
+#top-news a.col-sm-3 .entry-detail {
+  padding: 1em;
+}
+
+#top-news .row {
+  padding-right: 15px;
+  padding-left: 15px;
+}
+
+#sidebar {
+    width: 100%;
+}
+
+#sidebar h1 {
+    padding: 1em 0.7em;
+    background: #f6f6f6;
+}
+
+#entry-list figure {
+    width: 40%;
+}
+
+}
+
+/* ------------------------------------------
+                  webpage
+------------------------------------------ */
+#webpage-body .container {
+  max-width: 960px;
+}
+
+
+/* ------------------------------------------
+                  for sp
+------------------------------------------ */
+
+@media(max-width:480px){
+
+#entry-list figure {
+    display: none;
+}
+
+}
+
+/* ------------------------------------------
+                  sns
+------------------------------------------ */
+
+#entry-detail .entry-social-buttons ul {
+    clear: both;
+    margin-bottom: 20px;
+    padding-left: 0px;
+    margin-left: 0px;
+}
+
+#entry-detail .entry-social-buttons ul li {
+    margin-right: 0.5em;
+    display: inline-block;
+    margin-bottom: 10px;
+    vertical-align: bottom;
+    list-style: none;
+}
+
+.entry-social-buttons .entry-social-facebook {
+  padding-bottom: 6px;
+}
+
+/* ------------------------------------------
+                  Pagination
+------------------------------------------ */
+.page-navigation {
+    text-align: center;
+}
+
+.page-navigation ul{
+    display: block;
+    padding-bottom: 10px;
+}
+
+.page-navigation li {
+    display: inline-block;
+    border-bottom: none;
+}
+
+.page-navigation li a{
+    padding: 0 10px;
+}
+
+.page-navigation li a[rel="prev"]::before {
+    content: "«";
+    margin-right: 0.3em;
+}
+
+.page-navigation li a[rel="next"]::after {
+    content: "»";
+    margin-left: 0.3em;
+}
+
+/* サブカテゴリー対応 */
+@media (min-width: 768px) {
+  .navbar-right .mt-dropdown-menu {
+    left: 0;
+    right: auto;
+  }
+}
+
+.mt-dropdown-menu .catdepth-2 {
+    text-indent: 8px;
+}
+
+.mt-dropdown-menu .catdepth-3 {
+    text-indent: 16px;
+}
+
+.mt-dropdown-menu .catdepth-2.folder, .mt-dropdown-menu .catdepth-3.folder {
+  color: #999999;
+  white-space: nowrap;
+}
+
+.mt-dropdown-menu .catdepth-2.folder i, .mt-dropdown-menu .catdepth-3.folder i {
+  display: inline;
+  margin-right: 16px;
+}
+
+.mt-dropdown-menu .catdepth-2.pages {
+  text-indent: 16px;
+}
+
+.mt-dropdown-menu .catdepth-3.pages {
+  text-indent: 24px;
+}
+
+#sidebar .catdepth-2 {
+    position: relative;
+    margin-left: 0px;
+}
+
+#sidebar li.catdepth-2 {
+    border-bottom: 0px;
+    margin-bottom: 0px;
+}
+
+#sidebar .catdepth-2 .nolink {
+    color: #999999;
+}
+#sidebar .catdepth-2 .nolink::after {
+    content: "(0)";
+}
+
+#sidebar .catdepth-2::before {
+    content: "└";
+    position: absolute;
+    left: -1em;
+    top: 0px;
+}
+
+#sidebar .catdepth-3 {
+    position: relative;
+}
+
+#sidebar li.catdepth-3 {
+    border-bottom: 0px;
+}
+
+#sidebar .catdepth-3 .nolink {
+    color: #999999;
+}
+#sidebar .catdepth-3 .nolink::after {
+    content: "(0)";
+}
+#sidebar .catdepth-3::before {
+    content: "└";
+    position: absolute;
+    left: -1em;
+    top: 0px;
+}
+
+#sidebar .group .side-nav > ul {
+    margin-left: 0px;
+}
+
+
+/*-------------
+  webpush
+-------------*/
+.webpush {
+display: none;
+}
+
+.mtnet-push-notification-service-enabled .webpush {
+  display: block;
+}
+
+a.webpush:hover {
+  text-decoration: none;
+}
+
+a:hover .side-webpush {
+  text-decoration: none;
+}
+
+.side-webpush {
+  max-width: 100%;
+  margin: 1rem auto 30px;
+  display: block;
+  text-align: center;
+  padding: 1rem;
+  background: #5F76A6;
+  color: #ffffff;
+}
+
+.side-webpush:hover {
+  background: #738ABA;
+  border-color: #738ABA;
+}
+
+.side-webpush__txt {
+  text-align: center;
+}
+
+
+.side-webpush__txt::before {
+  content: "\f0f3";
+  margin-right: 0.25rem;
+  font-family: "Font Awesome 5 Free";
+  font-weight: 900;
+}

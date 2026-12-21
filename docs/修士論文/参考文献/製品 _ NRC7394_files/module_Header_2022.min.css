@@ -1,0 +1,821 @@
+.header-wrap {
+    position: relative;
+    padding: 0px 0px;
+    background-color: transparent;
+    z-index: 99999;
+}
+.mobile-menu{
+ display:none !important; 
+}
+.header-otr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.header-left {
+    width: 25%;
+}
+
+.header-right {
+    width: 75%;
+    position: relative;
+}
+
+.header-right:before {
+    content: "";
+    background-image: url(https://20524844.fs1.hubspotusercontent-na1.net/hubfs/20524844/Newracom_2022/Images/Home/header_shape.png);
+    position: absolute;
+    width: 130%;
+    height: 100%;
+    right: -35%;
+    z-index: 999; 
+    background-size: 100% 100%;
+}
+
+.header-right:after {
+    content: "";
+    background-color: rgba(240,134,16,1);
+    position: absolute;
+    width: 123.5%;
+    height: 2px;
+    right: -35%;
+    bottom: 0px;
+    z-index: 999;
+}
+
+.header-menu {
+    float: right;
+    text-align: right;
+    min-height: auto;
+    position: relative;
+    z-index: 999;
+}
+
+.header-logo img {
+    max-width: 230px !important;
+}
+
+.header-menu ul {
+    margin: 0px !important;
+    padding: 0px; 
+}
+
+.header-menu ul li {
+    margin: 0px;
+    margin-right: 20px;
+}
+
+.header-menu ul li a {
+    text-transform: uppercase;
+    color: #fff;
+    padding: 55px 5px !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+    font-size: 14px;
+    font-weight: 600;
+    font-family: AvertaDemoPE-Regular;
+    position: relative;
+}
+
+.header-menu ul li a:hover {
+    font-family: AvertaDemoPE-Regular;
+}
+  
+.header-menu ul.hs-menu-children-wrapper {
+    background: #fff;
+    text-align: left;
+    padding: 10px;
+    border-radius: 4px;
+    left: -50% !important;
+    top: 110% !important;
+}
+
+.header-menu ul.hs-menu-children-wrapper:after {
+    position: absolute;
+    right: calc(50% - 7px);
+    top: -25px;
+    margin-top: -5px;
+    content: "\f0d8";
+    display: inline-block;
+    font-family: FontAwesome;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 1;
+    color: #fff;
+    font-size: 50px;
+    -webkit-font-smoothing: antialiased;
+}
+
+.header-menu ul ul li a {
+    text-transform: uppercase;
+    font-weight: 600 !important;
+    color: #3d3d3d;
+    padding: 4px 5px 12px!important;
+    border-bottom: 1px solid #ccc;
+    font-family: AvertaDemoPE-Regular;
+}
+
+.header-menu ul ul li:last-child a { 
+    padding: 4px 5px 0px!important;
+    border-bottom: 0px solid #ccc;
+}
+
+.header-menu ul ul li {
+    margin: 0px;
+    margin-bottom: 10px !important;
+}
+
+.header-menu .hs-item-has-children>a:after {
+    position: absolute;
+    right: calc(50% - 10px);
+    top: 72%;
+    margin-top: -5px;
+    content: "\f0d7";
+    display: inline-block;
+    font-family: FontAwesome;
+    font-style: normal;
+    font-weight: 400;
+    line-height: 1;
+    color: rgba(240,134,16,1);
+    font-size: 20px;
+    -webkit-font-smoothing: antialiased;
+}
+
+
+.header-search {
+    width: 20%;
+}
+
+.header-search .hs-search-field form {
+    border: 0;
+    padding: 0;
+    background-color: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.header-search .hs-search-field form input {
+    background-color: #c7e8e3;
+    border-bottom: 0px solid #19cca3;
+    border-radius: 0;
+    padding: 7px 5px;
+    margin: 0px;
+    font-size: 14px;
+}
+
+.header-search button {
+    padding: 0px;
+    background-color: transparent; 
+    margin: 0px;
+    margin-left: 10px;
+    border: 0px;
+}
+
+.header-search button:hover {
+    border: 0px; 
+}
+
+.header-search .hs-search-field__bar button svg path {
+    fill: #c7e8e3;
+}
+
+.header-search .hs-search-field__bar button svg {
+    height: 17px;
+}
+
+.header-search .hs-search-field {
+  position: relative;
+}
+
+.header-search .hs-search-field__input {
+  box-sizing: border-box;
+  width: 100%;
+} 
+
+.header-search .hs-search-field__suggestions {
+  margin: 0;
+  padding: 0px;
+  list-style: none;
+}
+
+.header-search .hs-search-field--open .hs-search-field__suggestions {
+  border: 1px solid #000;
+}
+
+.header-search .hs-search-field__suggestions li {
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+
+.header-search .hs-search-field__suggestions #results-for {
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.header-search .hs-search-field__suggestions a,
+.header-search .hs-search-field__suggestions #results-for {
+  display: block;
+}
+
+.header-search .hs-search-field__suggestions a:hover,
+.header-search .hs-search-field__suggestions a:focus {
+  background-color: rgba(0, 0, 0, 0);
+  outline: none;
+}
+
+.header-search input[type=text]:focus,
+.header-search input[type=email]:focus,
+.header-search input[type=password]:focus, 
+.header-search input[type=tel]:focus, 
+.header-search input[type=number]:focus,
+.header-search input[type=file]:focus, 
+.header-search select:focus,
+.header-search textarea:focus {
+    outline: rgba(34,167,142,1.0) auto 0px !important;
+}
+
+.header-search .hs-search-field__suggestions a {
+    font-size: 14px;
+}
+.header-right{
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+}
+.switch {
+    position: relative;
+    z-index: 9999;
+}
+
+.globe_class {
+    background-image: url(https://20524844.fs1.hubspotusercontent-na1.net/hubfs/20524844/Globe_Icon.png) !important;
+}
+
+/* ==========================================================================
+   Custom Menu Primary
+   ========================================================================== */
+
+
+{% set ulColor       = "" %} /* Set ul background color */
+{% set liColor       = "" %} /* Set li background Color */
+{% set aColor        = "#000000" %} /* Set link Color */
+{% set aColorHover   = "#000000" %} /* Set link Hover Color */
+{% set uldropColor   = "#fff" %} /*Set dropdown menu background color */
+
+/* Parent List */
+.custom-menu-primary .hs-menu-wrapper > ul{ 
+  background:; 
+}
+.custom-menu-primary .hs-menu-wrapper > ul > li{
+	background:;
+    float: left;
+    list-style-type: none;
+}
+.custom-menu-primary .hs-menu-wrapper > ul > li > a{
+  	color:;
+    display: inline-block;
+    text-decoration: none;
+    line-height: 1;
+    margin: 0;
+    text-align: center;  
+}
+.custom-menu-primary .hs-menu-wrapper > ul > li > a:hover{
+  color:;
+}
+
+/* Child List */
+.custom-menu-primary .hs-menu-wrapper > ul ul{
+    background:; 
+    margin: 0;
+    min-width: 190px;
+    border: 0px solid rgba(0,0,0,0.17);
+    border-top: none;
+    ;
+    ;
+}
+.custom-menu-primary .hs-menu-wrapper > ul ul li{
+  background:;
+    border: none;
+    border-top: 0px solid rgba(0, 0, 0, 0.17);
+}
+.custom-menu-primary .hs-menu-wrapper > ul ul li a{
+  color:;
+      padding: 15px;
+    line-height: 1;
+    font-size: 0.938rem;
+    font-weight: 500;
+    text-decoration: none;
+}
+.custom-menu-primary .hs-menu-wrapper > ul ul li a:hover{
+  color:;
+}
+
+/* Override max width on menu links */
+.custom-menu-primary .hs-menu-wrapper > ul li a, 
+.hs-menu-wrapper.hs-menu-flow-horizontal > ul li.hs-item-has-children ul.hs-menu-children-wrapper li a {
+  overflow: visible !important;
+  max-width: none !important;
+  width: auto !important;
+}
+
+/* Fix menu disappearing on desktop after toggling mobile menu */
+
+@media screen and (min-width:1080px) {
+      .custom-menu-primary .hs-menu-wrapper { 
+          display:block !important;
+      }
+}
+
+
+
+
+/* ==========================================================================
+   Mobile Menu - Hubspot Standard Toggle Menu
+   ========================================================================== */
+
+
+/**
+ * Special Note
+ *
+ * When the menu is open, a class of .mobile-open is applied to the body. You can 
+ * use this for custom styling on any element when the menu is in the open position.                     
+ */
+
+.mobile-trigger, .child-trigger{
+    display: none; /* Hide button on Desktop */
+}
+
+@media (max-width: 1080px){
+
+
+  /* Variables
+     ========================================================================== */
+
+  {% set menuColorMobile = "#000000" %}   /* Set Mobile Menu Background Color */
+  {% set aColorMobile = "#ffffff" %}      /* Set Link Color */
+  {% set aColorHoverMobile = "#fff" %} /* Set Link Hover Color */
+
+  /* 
+    * Menu Reset
+    *
+    * Remove styling from desktop version of custom-menu-primary. Place any 
+    * additional CSS you want removed from the mobile menu in this reset 
+    */
+
+  .custom-menu-primary,
+  .custom-menu-primary .hs-menu-wrapper > ul,
+  .custom-menu-primary .hs-menu-wrapper > ul li,
+  .custom-menu-primary .hs-menu-wrapper > ul li a{
+    display: block;
+    float: none;
+    position: static;
+    top: auto;
+    right: auto;
+    left: auto;
+    bottom: auto;
+    padding: 0px;
+    margin: 0px;
+    background-image: none;
+    background-color: transparent;
+    border: 0px;
+    -webkit-border-radius: 0px;
+    -moz-border-radius: 0px;
+    border-radius: 0px;
+    -webkit-box-shadow: none;
+    -moz-box-shadow:    none;
+    box-shadow:         none; 
+    max-width: none;
+    width: 100%;
+    height: auto;
+    line-height: 1;  
+    font-weight: normal;
+    text-decoration: none;
+    text-indent: 0px;
+    text-align: left;
+    color:;
+  }
+
+
+  /* Toggle Button
+     ========================================================================== */
+
+  .mobile-trigger{
+    display: inline-block !important; /* Show button on mobile */
+    cursor: pointer; /* Mouse pointer type on hover */
+    position: absolute; /*******************************************/
+    top: 0px;          /* Position Button at right of screen  */
+    right: 15px;        /*******************************************/
+    width: auto; /* Button width */
+    height: auto; /* Button height */      
+    padding: 7px 0px 8px 0px;
+    background: transparent; /* Background color */
+    border: 1px solid transparent;
+    font-size: 1rem;
+    font-weight: normal;
+    text-align: left;
+    text-transform: uppercase;
+    -webkit-border-radius: 4px;
+    -moz-border-radius: 4px;
+    border-radius: 4px;
+    color: ; 
+  }
+  .mobile-trigger:hover{
+    text-decoration: none; /* Removes link text underline on button */
+    color: #fff;
+    background-color: transparent ; 
+    border-color: transparent;
+  }
+
+  /* Change button when menu is open */
+  .mobile-open .mobile-trigger{
+    color:;
+    background-color: transparent; 
+    border-color: transparent;
+  }
+
+
+  /* Toggle Button Icon
+     ========================================================================== */
+
+  .mobile-trigger i{
+    display: inline;
+    position: relative;
+    top: -4px;
+  }
+  .mobile-trigger i:before, .mobile-trigger i:after{
+    position: absolute;
+    content: '';
+  }
+  .mobile-trigger i, .mobile-trigger i:before, .mobile-trigger i:after{
+    width: 30px; /* Icon line width */
+    height: 2px; /* Icon line height */
+    -webkit-border-radius: 1px;
+    -moz-border-radius: 1px;
+    border-radius: 1px;
+    background-color: #fff; /* Icon color */
+    display: inline-block;
+  }
+  .mobile-trigger i:before{
+    top: -7px; /* Position top line */
+  }
+  .mobile-trigger i:after{
+    top: 7px; /* Position bottom line */
+  }
+  
+  .mobile-open .mobile-trigger i:before {
+      top: 0px;
+      transform: rotate(45deg);
+      width: 25px;
+  }
+
+  .mobile-open .mobile-trigger i:after {
+      top: 0px;
+      transform: rotate(134deg);
+      width: 25px;
+  }
+  
+  .mobile-open .mobile-trigger i { 
+    height: 0px;
+  }
+      
+  .mobile-trigger:hover i, .mobile-trigger:hover i:before, .mobile-trigger:hover i:after,  
+  .mobile-open .mobile-trigger i, .mobile-open .mobile-trigger i:before, .mobile-open .mobile-trigger i:after{
+      background-color: #fff; /* Icon color */
+  }
+
+
+  /* Child Toggle Button
+     ========================================================================== */
+
+  .child-trigger{
+    display: block !important; /* Hide button on Desktop */
+    cursor: pointer; /* Mouse pointer type on hover */
+    position: absolute;
+    top: 0px;
+    right: 0px;
+    width:100% !important; /* Button width */
+    min-width: 65px !important;
+    height: 45px !important; /* Button height */  
+    padding: 0 !important;
+    border-left: 0px dotted rgba(255, 255, 255, .20);
+    background-image: url(https://20524844.fs1.hubspotusercontent-na1.net/hubfs/20524844/Newracom_2022/Images/Home/Bottom.png);
+    background-repeat: no-repeat;
+    background-position: 95% center;
+    background-size: 20px;
+}
+
+.child-trigger.child-open {
+    background-image: url(https://20524844.fs1.hubspotusercontent-na1.net/hubfs/20524844/Newracom_2022/Images/Home/Top.png);
+}
+
+  .child-trigger:hover{
+    text-decoration: none;
+  }
+  
+  
+/*  .child-trigger i{
+    position: relative;
+    top: 50%; /* Centers icon inside button 
+    margin: 0 auto !important;
+    -webkit-transform: rotate(0deg);
+    -ms-transform: rotate(0deg);
+    transform: rotate(0deg);
+  }
+  .child-trigger i:after{
+    position: absolute;
+    content: '';
+  }
+  .child-trigger i, .child-trigger i:after{
+    width: 10px; 
+    height: 1px;
+    background-color:; 
+    display: block;
+
+  }
+  .child-trigger i:after{
+    -webkit-transform: rotate(-90deg);
+    -ms-transform: rotate(-90deg);
+    transform: rotate(-90deg);
+  }
+  .child-trigger.child-open i:after{
+    -webkit-transform: rotate(-180deg);
+    -ms-transform: rotate(-180deg);
+    transform: rotate(-180deg);
+  }
+  .child-trigger.child-open i{
+  }
+
+*/
+    
+  /* Menu Styles on Mobile Devices
+     ========================================================================== */  
+     
+   .custom-menu-primary.js-enabled{
+       position: relative;
+       padding-top: 44px; /* Makes room for button */
+       margin: 10px 0 10px 0;
+   }
+
+  /* Hide menu on mobile */
+  .custom-menu-primary.js-enabled .hs-menu-wrapper,
+  .custom-menu-primary.js-enabled .hs-menu-children-wrapper{
+    display: none;
+  }  
+
+  /* Make child lists appear below parent items */
+  .custom-menu-primary ul.hs-menu-children-wrapper{
+    visibility: visible !important;
+    opacity: 1 !important;
+    position: static !important;
+    display: none;
+  }
+
+  /* Mobile Menu Styles */ 
+  .custom-menu-primary.js-enabled .hs-menu-wrapper{
+    width: 100%;
+    position: relative; /**************************************************************/
+    top: 0;             /* Positions the menu to drop from the very top of the screen */
+    left: 0;          /**************************************************************/
+    padding: 0;
+  }
+  .custom-menu-primary .hs-menu-wrapper{
+    background-color: #fff; /* Menu background color set off global menuColorMobile variable */
+    width: 100%; /* Full screen width */
+  }
+
+   /* Level 1 Menu List Styles */
+  .custom-menu-primary .hs-menu-wrapper > ul > li{
+    position: relative;
+  }
+  .custom-menu-primary .hs-menu-wrapper > ul > li a{
+    font-size: 1.375rem; /* Font size of top level list items */
+    line-height: 45px;
+    overflow: visible;
+  }
+
+  /* Level 1 and Higher Menu List Styles */
+  .custom-menu-primary .hs-menu-wrapper > ul li{
+    border-top: 1px dotted rgba(255, 255, 255, .35); /* Adds transparent dark highlights to top of top level list items */
+  }
+  .custom-menu-primary .hs-menu-wrapper >  ul li a{
+    padding: 0 10px;
+    color:; /* link color set by global mobile-aColor variable */
+  }
+  .custom-menu-primary .hs-menu-wrapper > ul li a:hover{
+    color:; /* link hover color set by global mobile-aColorHover variable */
+  }
+
+  /* Level 2 and Higher Menu List Styles */
+  .custom-menu-primary .hs-menu-wrapper > ul ul li{
+    background-color: rgba(255, 255, 255, .08);
+  }
+  .custom-menu-primary .hs-menu-wrapper > ul ul li a{
+    text-indent: 10px; /* Indent Child lists */
+    font-size: 1rem; /* Font size of child lists */
+  }
+
+  /* Level 3 and Higher Menu List Styles */
+  .custom-menu-primary .hs-menu-wrapper > ul ul ul li a{
+    text-indent: 30px; /* Indent Child lists */
+  }
+  .custom-menu-primary .hs-menu-wrapper > ul ul ul ul li a{
+    text-indent: 50px; /* Indent Child lists */
+  }
+}
+
+
+
+
+
+/******** Mobile Styling *********/
+
+@media (max-width: 1080px) {
+  
+  .header-wrap { 
+    padding: 15px 0px; 
+  }
+  
+  .header-search { 
+      display: none;
+  }
+  
+  .header-menu ul ul { 
+      display: block;  
+  }
+  
+  .header-menu ul ul li {
+      margin: 0px;
+      margin-bottom: 0px !important;
+  }
+
+  .header-menu ul { 
+      display: inline-block ; 
+      padding: 0;
+  }
+    
+  .header-menu.custom-menu-primary.js-enabled ul {
+      background: #fff;
+      padding: 10px 0px 20px;
+      border-bottom: 0px solid #ffff;
+  }
+  
+  .header-menu.custom-menu-primary.js-enabled ul ul {
+      padding: 0px !important;
+      border: 0px !important;
+      background-color: transparent !important;
+      width: 100% !important;
+  }
+  
+  .header-menu .hs-menu-wrapper>ul>li.active a:before {
+      display: none !important;
+  }
+  
+  .header-menu .hs-menu-wrapper.hs-menu-flow-horizontal>ul>li>a {
+      font-size: 16px;
+      margin: 0px 0px;
+      padding: 7px 20px 0px;
+      border-bottom: 0px solid #d5d5d5;
+      color: #03132d;
+  }
+   
+  .header-menu {
+      width: 100% !important;
+      float: left !important;
+  }
+    
+  .custom-menu-primary {
+      position: absolute !important; 
+      top: -50px !important;
+      right: 0 !important;
+      width: 100% !important;
+      padding: 0px !important;
+      min-height: 0 !important;
+      margin: 0 !important;
+  }
+	
+  .custom-menu-primary.js-enabled .hs-menu-wrapper {
+      top: 50px !important;
+  } 
+  
+  .header-menu li.hs-item-has-children:after {
+    display: none;
+  }
+  
+  .header-menu .hs-menu-wrapper.hs-menu-flow-horizontal>ul>li.hs-item-has-children>ul.hs-menu-children-wrapper {
+      left: 0;
+      -webkit-transform: translateX(0) translatey(0);
+      -moz-transform: translateX(0) translatey(0);
+      -o-transform: translateX(0) translatey(0);
+      -ms-transform: translateX(0) translatey(0);
+      transform: translateX(0) translatey(0);
+      -webkit-box-shadow: none;
+      -moz-box-shadow: none;
+      -o-box-shadow: none;
+      -ms-box-shadow: none;
+      box-shadow: none;
+  }
+  
+  .header-menu .hs-menu-wrapper.hs-menu-flow-horizontal>ul>li:not(:first-child) {
+      margin: 0 0 0 0px;
+  }
+  
+  .header-menu .hs-menu-wrapper.hs-menu-flow-horizontal>ul>li {
+      margin: 0 0 0 0px;
+  }
+ 
+  .header-menu .hs-menu-wrapper.hs-menu-flow-horizontal>ul li.hs-item-has-children ul.hs-menu-children-wrapper li a {
+      padding: 10px 10px !important;
+      color: #03132d;
+      text-align: left;
+  }
+  
+  .header-menu .hs-menu-wrapper.hs-menu-flow-horizontal>ul li.hs-item-has-children ul.hs-menu-children-wrapper li {
+      background-color: #f2f8fa;
+      border: 0px;
+  }
+  
+  .header-menu.custom-menu-primary ul:before {
+      content: '';
+      position: absolute; 
+      top: -10px;
+      right: 0px;
+      width: 43px;
+      background-repeat: no-repeat;
+  }
+  
+  .header-menu.custom-menu-primary ul {
+      position: relative;
+  }  
+
+  .header-menu .hs-menu-wrapper.hs-menu-flow-horizontal > ul > li > a:hover{ background: transparent; color: #000; }
+   
+  .header-menu .hs-menu-wrapper>ul>li.hs-menu-item.hs-menu-depth-1.hs-item-has-children.active-branch>a {
+      color: #000;
+  }
+   
+  .header-menu .hs-menu-wrapper.hs-menu-flow-horizontal>ul>li:last-child>a {
+      padding: 12px 20px;
+      font-size: 16px;
+      background: transparent;
+      border: 0px solid #000 !important;
+      color: #000;
+      width: 100% !important;
+      display: inline-block;
+  }
+ 
+  .header-right:before ,
+  .header-right:after ,
+  .header-menu .hs-item-has-children>a:after {
+    display: none;
+    right: 0px
+  }
+  
+  
+  .header-menu ul li a { 
+    padding: 5px 15px !important;
+  }
+  
+  .header-right {
+      width: 100%;
+      position: relative;
+  }
+
+  .header-left {
+      width: 100%;
+  }
+
+
+  
+}
+
+@media only screen and (min-width:768px) and (max-width: 1024px) and (orientation: portrait) {
+  
+  
+}  
+
+@media (max-width: 767px) {
+   
+  .header-logo img {
+      max-width: 200px !important;
+  }
+  .mobile-menu{
+      display:block !important; 
+  }
+  
+   .desktop-menu{
+      display:none !important; 
+  }
+  
+}
+
+@media (max-width: 479px) {
+
+  
+}
+
+
+  

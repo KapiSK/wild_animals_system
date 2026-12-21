@@ -3,12 +3,17 @@ import argparse
 import json
 import platform
 import subprocess
+import shutil
 import time
 from pathlib import Path
 from common import append_json, load_config, utc
 
 
 def command(argv, timeout=10):
+    if argv[0] == "iw" and not shutil.which("iw"):
+        iw = shutil.which("iw", path="/usr/sbin:/sbin")
+        if iw:
+            argv = [iw, *argv[1:]]
     try:
         p = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout)
         return dict(command=argv, returncode=p.returncode, stdout=p.stdout, stderr=p.stderr)

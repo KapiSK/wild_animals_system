@@ -1,0 +1,27 @@
+# 実際の測定用アドレスとインターフェースに置換する。未設定のまま起動しない。
+# 受信Piに設定されたIPを指定する。silex APの管理IPは指定しない。
+# 2台のPiで同じプロファイルを使う。無線設定を書き換えるファイルではない。
+site: null
+tx_height_m: null
+rx_height_m: null
+profiles:
+  s:
+    label: silex子機（BSS親機は共通silex）
+    tx_ip: null
+    tx_if: null    # 送信Piからsilex子機への有線IF
+    rx_ip: null
+    rx_if: null    # 受信Piからsilex親機への有線IF
+    bandwidth_mhz: 1
+    ap_duty_window_s: 1
+    station_duty_window_s: 1
+    notes: null
+  b:
+    label: BeatCraft子機（BSS親機は共通silex）
+    tx_ip: null
+    tx_if: null    # 送信PiのBeatCraft測定用無線IF
+    rx_ip: null
+    rx_if: null    # 受信Piからsilex親機への有線IF
+    bandwidth_mhz: 1
+    ap_duty_window_s: 1
+    station_duty_window_s: null  # BeatCraftの実機で確認できた場合のみ記入
+    notes: null
