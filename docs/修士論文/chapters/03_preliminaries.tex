@@ -40,9 +40,9 @@ ESP32-S3は省電力モードとしてLight-sleepやDeep-sleepを備えるが\ci
 
 この基板全体の待機消費を解消する手法が，超低消費電力マイコンとMOSFET等の電源スイッチによる外部電源遮断制御である．
 Microchip Technologyの8ビットマイコンPIC16LF18313は，低消費電力動作（eXtreme Low Power）に対応し，10ビットADC，低速発振器およびタイマを内蔵する\cite{PIC16LF18313}．
-待機中は主マイコンとカメラ回路への給電をMOSFETで物理的に遮断し，PICマイコンがスリープと周期復帰を繰り返しながらPIR電圧監視と定期起動の計時のみを担うことで，待機電力を大幅に削減できる．
+待機中は主マイコンとカメラ回路への給電をMOSFETで物理的に遮断し，PICマイコンがスリープと周期復帰を繰り返しながらPIR電圧監視のみを担うことで，待機電力を大幅に削減できる．
 
-一方，複数端末からの画像を常時待ち受けて永続キュー管理や軽量推論を実行するゲートウェイ用途には，LinuxベースのRaspberry Pi OS上でネットワーク・データベース処理を一括実行できるシングルボードコンピュータのRaspberry Pi 4 Model B（以下，Raspberry Pi 4B）が広く用いられる\cite{RaspberryPi4,RaspberryPiOS}．
+一方，複数端末からの画像を常時待ち受けて集約や軽量推論を実行するゲートウェイ用途には，LinuxベースのRaspberry Pi OS上でネットワーク通信や推論処理を一括実行できるシングルボードコンピュータのRaspberry Pi 4 Model B（以下，Raspberry Pi 4B）が広く用いられる\cite{RaspberryPi4,RaspberryPiOS}．
 
 \section{Wi-Fi HaLowによる無線通信}
 \label{sec:background-halow}
