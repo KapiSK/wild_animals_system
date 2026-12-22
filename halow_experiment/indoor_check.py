@@ -1,4 +1,5 @@
 """Run two non-overlapping indoor bench tests from a Windows SSH console."""
+import argparse
 import base64
 import datetime
 import inspect
@@ -32,6 +33,8 @@ def remote():
     import field
     from prepare_corpus import prepare
     from server import Receiver
+    if args["ftp"]:
+        from ftp_images import FTPReceiver as Receiver
     folder=Path("results/indoor")/args["run"]
     folder.mkdir(parents=True,exist_ok=False)
     field.LOG=folder.resolve()/"logs"
@@ -51,7 +54,9 @@ def remote():
         field=updated
     def config_for(code):
         p=field.profile(code,Path("field_v2/profiles.lab.yaml"))
-        p.update(site="indoor",notes="KD6 0011 frames 1-3; 200000 bytes each")
+        if args["ftp"]:
+            p["image_protocol"]="ftp"
+        p.update(site="indoor",notes=f"KD6 0011 frames 1-3; {args['kb']*1000} bytes each")
         return p
     def archive():
         buf=io.BytesIO()
@@ -71,16 +76,18 @@ def remote():
         cfg,_=field.config(p,"rx","rx",0,folder)
         existing=subprocess.check_output(["ss","-H","-ltn","sport = :5201"],text=True)
         tcp=None
-        with Receiver((addr,8080),cfg["server"]) as http:
+        with Receiver((addr,cfg["server"]["port"]),cfg["server"]) as images_rx:
             try:
                 if not existing.strip():
                     tcp=subprocess.Popen(["iperf3","-s","-B",addr],stdout=subprocess.DEVNULL)
                     time.sleep(1)
                     if tcp.poll() is not None: raise RuntimeError("iperf startup failed")
-                threading.Thread(target=http.serve_forever,daemon=True).start()
+                worker=threading.Thread(target=images_rx.serve_forever,daemon=True)
+                worker.start()
                 print("READY",addr,"existing TCP listener" if existing.strip() else "temporary iperf3")
                 sys.stdin.readline()
-                http.shutdown()
+                images_rx.shutdown()
+                worker.join()
             finally:
                 if tcp and tcp.poll() is None: field.stop(tcp)
         archive()
@@ -91,7 +98,7 @@ def remote():
     if not route["ok"]:
         print(subprocess.getoutput("ip -br -4 addr"))
         raise RuntimeError("Measurement interface not ready")
-    corpus=Path("corpus")
+    corpus=Path("corpus_300KB" if args["kb"]==300 else "corpus")
     corpus.mkdir(exist_ok=True)
     update=base64.b64decode(args["radio"])
     module=Path("collect_radio.py")
@@ -107,8 +114,8 @@ def remote():
     inputs={}
     for name in ("day","night","vegetation"):
         data=base64.b64decode(args["images"][name],validate=True)
-        if len(data)!=200000:
-            raise ValueError("Expected 200000 bytes")
+        if len(data)!=args["kb"]*1000:
+            raise ValueError("Unexpected JPEG size")
         inputs[name+".jpg"]=data
     inputs["manifest.csv"]=base64.b64decode(args["manifest"])
     for name,data in inputs.items():
@@ -152,10 +159,17 @@ HOSTS={"rx":("es-test","172.21.176.136"),"s":("halow-s","172.21.176.128"),
 
 
 def main():
-    run=datetime.datetime.now().strftime("bench_%Y%m%d_%H%M%S")
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--kb",type=int,choices=(200,300),default=300)
+    parser.add_argument("--ftp", action="store_true", help="Use FTP for JPEG uploads")
+    options=parser.parse_args()
+    kb=options.kb
+    run=datetime.datetime.now().strftime(f"bench_%Y%m%d_%H%M%S_{kb}KB")
+    if options.ftp:
+        run += "_ftp"
     out=ROOT/"results"/run
     out.mkdir()
-    corpus=ROOT/"corpus"
+    corpus=ROOT/("corpus_300KB" if kb==300 else "corpus")
     images={k:base64.b64encode((corpus/(k+".jpg")).read_bytes()).decode()
             for k in ("day","night","vegetation")}
     source=(inspect.getsource(remote)+"\ntry:\n remote()\nexcept Exception:\n import sys,traceback\n traceback.print_exc(file=sys.stdout)\n sys.exit(1)\n").encode()
@@ -190,7 +204,7 @@ def main():
         proc=subprocess.Popen(["ssh","-T","-o","ConnectTimeout=8","-o","StrictHostKeyChecking=yes",
             "slab@"+addr,cmd],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
         processes[key]=proc
-        packet=dict(key=key,host=host,run=run,images=images if key!="rx" else {})
+        packet=dict(key=key,host=host,run=run,kb=kb,ftp=options.ftp,images=images if key!="rx" else {})
         if key=="s":
             for name in ("field.py","br_radio.py"):
                 packet[name]=base64.b64encode((ROOT/"field_v2"/name).read_bytes()).decode()

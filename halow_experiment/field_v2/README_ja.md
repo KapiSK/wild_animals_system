@@ -1,5 +1,9 @@
 # 1 MHz HaLow 再実験：共通silex親機・子機2構成
 
+[使用機材・配線・3構成の比較実験の概要](実験概要.md)
+
+[FTPで300 KBのJPEGを3枚送る手順](FTP_ja.md)
+
 | コード | 送信側から受信側まで |
 | --- | --- |
 | `s` | 送信Pi → Ethernet → silex子機 → HaLow 1 MHz → silex親機 → Ethernet → 受信Pi |
@@ -11,13 +15,13 @@
 
 研究室PCのVS Codeターミナルで、`test2` から `python halow_experiment/deploy_pi.py --br` を実行する。既にSSHホスト鍵を確認済みの `slab@172.21.176.128`（halow-s）に接続し、`~/halow_experiment/field_v2/` の `br_radio.py` と `field.py` を更新する。変更前のファイルはPiの `~/halow_backup_*` に保存する。転送後にファイルの一致を検証し、実機のRSSIを3回読む。設定や実験結果は変更しない。プログラムに変更がない限り、毎回の配置は不要。
 
-## 研究室での再測定（200 KB × 3枚）
+## 研究室での再測定（300 KB × 3枚）
 
 研究室PCの `halow_experiment` で `python indoor_check.py` を実行。es-test、halow-s、ec-testの順にSSH認証する。3台ともPC時刻との差を確認する。BeatCraftの時計が2秒超、7日未満遅れているときはsudoで補正を試みる。差が2秒を超えたままなら測定しない。手動でPiから直接 `field.py` を使う場合は、先にPCで `python beat_check.py` を実行して時計とRSSIを確認する。測定中の時計変更は避ける。
 
-室内約1 mで各構成を順に1回ずつ測る。PCへの回収先は `results/bench_日時/`。同じ3枚を両送信Piの `corpus/` にも残す。別内容の既存ファイルがある場合は上書きしない。システム時計の自動同期や無線機の設定は別途確認する。
+室内約1 mで各構成を順に1回ずつ測る。PCへの回収先は `results/bench_日時_300KB/`。同じ3枚を両送信Piの `corpus_300KB/` にも残す。別内容の既存ファイルがある場合は上書きしない。システム時計の自動同期や無線機の設定は別途確認する。
 
-画像はKD6イベント0011の実写3連写を1280×720のまま再圧縮し、JPEGコメント領域で各200,000バイトに調整した。1イベント600,000バイト。day、night、vegetationはプログラム互換の識別名で、撮影条件の分類には使わない。原本との対応は `corpus/source_200KB.csv` に記録。
+画像はKD6イベント0011の実写3連写を1280×720のまま再圧縮し、JPEGコメント領域で各300,000バイトに調整した。1イベント900,000バイト。旧条件は python indoor_check.py --kb 200 で実行する。day、night、vegetationはプログラム互換の識別名で、撮影条件の分類には使わない。原本との対応は `corpus/source_200KB.csv` に記録。
 
 ## 固定条件と配置
 
@@ -37,7 +41,7 @@ silex親機とBRは1 MHz・Duty Window 1秒、アグリゲーションON、転�
 1. リポジトリの `halow_experiment/` 全体（既存ソースと `field_v2/`）を両Piに用意。両Piで `cd halow_experiment`。Python 3.9以上（古いPythonでは対応する依存パッケージを確認）、`iproute2`、iperf3（`--get-server-output` 対応）、送信側に `ping` を用意。無線情報を確認する場合は `iw`、有線の確認には `ethtool` があると便利。
 2. `python3 -m venv .venv` と `.venv/bin/python -m pip install -r requirements.txt` を研究室で済ませる。現地ではダウンロード不要。
 3. 両Piで `.venv/bin/python field_v2/field.py doctor`。測定用の送信元IP、受信PiのIP、送受信IF名を実機で確認。`profiles.yaml` または室内でのIPを記入した `profiles.lab.yaml` を `profiles.local.yaml` としてコピーし、実機の値と照合する。両Piで同じ設定を使う。下のコマンドは `field_v2/profiles.local.yaml` に保存した場合の例（作業ツリーに追加・コミットしない）。
-4. 送信Piの `corpus/` に `day.jpg`・`night.jpg`・`vegetation.jpg` と `manifest.csv` が揃っていることを確認する。新規配置時はPCの `results/halow_200KBx3.zip` から同じ4ファイルを両送信Piに配置する。既存ファイルは照合し、異なる場合は別実験のデータとして退避する。
+4. 送信Piの `corpus_300KB/` に `day.jpg`・`night.jpg`・`vegetation.jpg` と `manifest.csv` が揃っていることを確認する。両送信Piで直接 field.py を使う場合は config.yaml の sender.manifest を corpus_300KB/manifest.csv に設定する。既存ファイルは照合し、異なる場合は別実験のデータとして退避する。
 5. silexの親機・子機またはBeatCraftの組み合わせを1 MHzで先に接続する。管理用LANと測定LANを区別し、親機管理IPではなく受信Piのアドレスを使う。下記は `s` の例。機器構成を切り替えたら `b` に読み替え、前の受信プロセスは停止してから該当プロファイルで起動する。
 
 受信Pi：

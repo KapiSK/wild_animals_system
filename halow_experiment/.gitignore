@@ -1,4 +1,5 @@
 .venv/
+.ftp-local/
 __pycache__/
 results/*
 !results/.gitkeep

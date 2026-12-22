@@ -1,5 +1,7 @@
 # 同じ地点でHaLowとESPの2.4 GHzを測る
 
+FTPを使う場合は[FTPのSD設定と受信コマンド](FTP_ja.md)を参照する。
+
 XIAO ESP32-S3 Sense＋microSDとAtermの2.4 GHz専用SSIDを想定する。カメラ撮影は行わず、送信Piと同じ固定JPEGを使う。既存のカメラ用スケッチは別に保管し、実験用ボードに書き込む。書き込むとボード上のプログラムは置き換わる。
 
 ## 配線と配置
@@ -8,16 +10,18 @@ XIAO ESP32-S3 Sense＋microSDとAtermの2.4 GHz専用SSIDを想定する。カ�
 - 受信地点ではHaLow受信Pi（es-test）をsilex親機へ、ESP受信専用Pi（wifi24-rx）をAtermのLANポートへ接続する。受信Piの固定IPは192.168.8.10。受信Piで `ip -br -4 addr` を確認する。Aterm側で無線端末から有線端末に到達できるようにする。
 - 両Piに更新後の `halow_experiment/` 全体を置き、[既存手順](README_ja.md)の環境を使う。以下は同フォルダで仮想環境を有効にした状態で実行する。ESP受信プログラムに認証はない。分離した実験LAN内で使用し、終了時にCtrl+Cで停止する。
 
-## 送信Piで画像を準備
+## 300 KB × 3枚の準備
+
+PCの corpus_300KB/ にあるJPEG 3枚と images.json をセットでmicroSD直下にコピーし、下記の wifi.json を用意する。画像を再登録する場合は次の手順を使う。
 
 ```bash
-python prepare_corpus.py corpus
-python field_v2/esp_receiver.py --prepare corpus
+python prepare_corpus.py corpus_300KB
+python field_v2/esp_receiver.py --prepare corpus_300KB
 ```
 
 microSDの直下に以下の5ファイルを置く。画像を変更したら2コマンドを再実行し、画像とimages.jsonをセットで更新する。
 
-- `corpus/` から `day.jpg`、`night.jpg`、`vegetation.jpg`
+- `corpus_300KB/` から `day.jpg`、`night.jpg`、`vegetation.jpg`
 - `results/esp24/images.json`（サイズとSHA-256）
 - `wifi.json`（自分で作成。下は例。パスワードはSDに平文で入るため、リポジトリや回収ログには含めない）
 

@@ -110,6 +110,11 @@ def config(p,key,mode,distance,folder):
     c["hardware"].update(module_model=p.get("label"))
     c["iperf"].update(duration_s=60,trials=1 if mode=="bench" else 3,timeout_s=120)
     c["radio"]["interval_s"]=1
+    if p.get("image_protocol") == "ftp":
+        from ftp_images import PORT
+        c["server"]["port"]=PORT
+        c["sender"].update(image_protocol="ftp",port=PORT,
+                           manifest=str(CORE/"corpus_300KB"/"manifest.csv"))
     return c,shots
 
 def endpoint_check():
@@ -130,15 +135,19 @@ def receive(p, existing_iperf=False):
     r=route(p,"rx")
     require(r["ok"],"受信側の送信元IP・返信経路を要確認: "+r.get("reason",""))
     cfg,_=config(p,"rx","rx",0,BASE)
-    srv=Receiver((p["rx_ip"],8080),cfg["server"])
+    if p.get("image_protocol") == "ftp":
+        from ftp_images import FTPReceiver as Receiver
+    port=cfg["server"]["port"]
+    label=f"{p.get('image_protocol','http').upper()}/{port}"
+    srv=Receiver((p["rx_ip"],port),cfg["server"])
     try:
         if existing_iperf:
-            print("画像受信待機:",p["rx_ip"],"HTTP/8080。TCP/5201は既存のiperf3を使用。",flush=True)
+            print("画像受信待機:",p["rx_ip"],label,"TCP/5201は既存のiperf3を使用。",flush=True)
             srv.serve_forever()
             return
         tcp=sp.Popen(["iperf3","-s","-B",p["rx_ip"]])
         try:
-            print("受信待機:",p["rx_ip"],"TCP/5201 + HTTP/8080。停止は Ctrl+C。",flush=True)
+            print("受信待機:",p["rx_ip"],"TCP/5201 +",label,"停止は Ctrl+C。",flush=True)
             srv.timeout=0.5
             while tcp.poll() is None: srv.handle_request()
             raise RuntimeError("iperf3 サーバーが停止。ポート重複・実機の設定を確認してください")
@@ -169,10 +178,14 @@ def run(p,key,mode,d):
         require(shutil.which("ping"),"ping がありません")
     folder=LOG/f"{stamp()}_{mode}_{key}_{d}m_{uuid.uuid4().hex[:6]}"
     c,shots=config(p,key,mode,d,folder)
+    if c["sender"].get("image_protocol") == "ftp":
+        from ftp_images import password
+        password()
     folder.mkdir(parents=True,exist_ok=False)
     cfg=folder/"point.yaml"
     cfg.write_text(yaml.safe_dump(c,allow_unicode=True),encoding="utf-8")
     info=dict(profile=key,mode=mode,metres=d,parameters=p,started=stamp(),state="started",
+        image_protocol=c["sender"].get("image_protocol","http"),
         image_planned=shots,tcp_planned=0 if mode=="edge" else c["iperf"]["trials"],
         tcp_duration_s=c["iperf"]["duration_s"], ping_planned=0 if mode=="edge" else 30,
         deadline_s=c["sender"]["event_deadline_s"] if shots else None)
@@ -288,11 +301,13 @@ def report(snapshot, esp=None, ap_rssi=None):
     RESULTS.mkdir(parents=True,exist_ok=True)
     columns="point mode profile metres state ping_sent ping_recv ping_loss_pct tcp_planned tcp_n tcp_median_Mbps tcp_all_Mbps image_planned image_n ack_n stored3_n stored3_noack_n median_ack_s deadline_s reason".split()
     columns+="site tx_height_m rx_height_m bandwidth_mhz ap_duty_window_s station_duty_window_s notes ping_planned ping_min_ms ping_avg_ms ping_max_ms ping_mdev_ms tcp_method tcp_duration_s tcp_attempts ack_pct unfinished ap_rssi_n ap_rssi_median_dbm station_rssi_n station_rssi_median_dbm esp_rssi_n esp_rssi_median_dbm".split()
+    columns.append("image_protocol")
     with out.open("x",encoding="utf-8-sig",newline="") as f:
         w=csv.DictWriter(f,fieldnames=columns,extrasaction="ignore")
         w.writeheader()
         for path in files:
             item=read(path); folder=path.parent
+            item.setdefault("image_protocol","http")
             radio_stats(folder,item)
             samples=manual.get(folder.name,[])
             item["ap_rssi_n"]=len(samples)
@@ -330,6 +345,7 @@ def main():
     for mode in ("rx","plan")+MODES:
         q=sub.add_parser(mode)
         q.add_argument("profile",choices=PROFILES)
+        q.add_argument("--ftp",action="store_true",help="FTP/2121で画像を転送")
         if mode!="rx":q.add_argument("metres",type=int)
         else:q.add_argument("--existing-iperf",action="store_true",help="既に5201で稼働するiperf3を使う")
     a=parser.parse_args()
@@ -338,6 +354,8 @@ def main():
         report(a.received,a.esp,a.ap_rssi)
         return
     p=profile(a.profile,a.profiles)
+    if a.ftp:
+        p["image_protocol"]="ftp"
     if a.command=="rx":return receive(p,a.existing_iperf)
     require(1<=a.metres<=1000,"距離は 1～1000 m の整数を指定してください")
     if a.command=="plan":

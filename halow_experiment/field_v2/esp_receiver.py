@@ -32,6 +32,8 @@ def report(log):
             group = groups.setdefault(point, dict(rssi=[], tcp_Mbps={}, image_ms={}, state="", rtt=[]))
             if phase == "point":
                 group["state"] = row["status"]
+                if row["status"] == "start":
+                    group["image_protocol"] = row["value"] or "http"
             elif phase == "rssi" and row["status"] == "ok" and row["esp_rssi_dbm"]:
                 group["rssi"].append(int(row["esp_rssi_dbm"]))
             elif phase == "ping_ms" and row["status"] == "reply":
@@ -49,7 +51,7 @@ def report(log):
     with target.open("x", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(("point mode metres state esp_rssi_n esp_rssi_median_dbm tcp_method tcp_attempts tcp_n tcp_median_Mbps image_n ack_n median_ack_s unfinished "
-                         "profile tcp_duration_s ping_sent ping_recv ping_loss_pct ping_min_ms ping_avg_ms ping_max_ms ping_mdev_ms ack_pct tcp_all_Mbps").split())
+                         "profile tcp_duration_s ping_sent ping_recv ping_loss_pct ping_min_ms ping_avg_ms ping_max_ms ping_mdev_ms ack_pct tcp_all_Mbps image_protocol").split())
         for point, g in groups.items():
             _, mode, distance, _ = point.rsplit("_", 3)
             tcp = list(g["tcp_Mbps"].values())
@@ -66,7 +68,7 @@ def report(log):
                              sum(r["status"] == "start" for r in tcp+images), "esp",
                              60 if "_v2_" in point else 10, sent, recv, loss, *stats,
                              round(100*len(times)/len(images), 2) if images else "",
-                             ";".join(map(str, speeds))])
+                             ";".join(map(str, speeds)), g.get("image_protocol","http")])
     print(target)
     return target
 
@@ -129,21 +131,23 @@ class Stream(socketserver.BaseRequestHandler):
         print(row, flush=True)
 
 
-def receive(host):
+def receive(host, ftp=False):
     addr = ipaddress.IPv4Address(host)
     if not any(addr in ipaddress.ip_network(net) for net in
                ("192.168.0.0/16", "172.16.0.0/12", "10.0.0.0/8")):
         raise ValueError("Specify the receiver Pi's private Aterm LAN address")
     cfg = load_config(ROOT / "config.yaml")["server"]
     cfg.update(storage=str(OUT / "received"), read_timeout_s=190)
-    with Receiver((host, 8081), cfg) as http, socketserver.TCPServer((host, 5202), Stream) as tcp:
-        print(f"ESP24 receiver {host} HTTP 8081 / TCP 5202", flush=True)
-        worker = threading.Thread(target=http.serve_forever, daemon=True)
+    from ftp_images import FTPReceiver, PORT
+    factory, port = (FTPReceiver, PORT) if ftp else (Receiver, 8081)
+    with factory((host, port), cfg) as images, socketserver.TCPServer((host, 5202), Stream) as tcp:
+        print(f"ESP24 receiver {host} images {port} / TCP 5202", flush=True)
+        worker = threading.Thread(target=images.serve_forever, daemon=True)
         worker.start()
         try:
             tcp.serve_forever()
         finally:
-            http.shutdown()
+            images.shutdown()
             worker.join()
 
 
@@ -152,6 +156,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", type=Path, metavar="CORPUS")
     mode.add_argument("--rx", metavar="PI_IP")
+    parser.add_argument("--ftp", action="store_true")
     mode.add_argument("--report", type=Path, metavar="SD_CSV")
     args = parser.parse_args()
     if args.prepare:
@@ -160,6 +165,6 @@ if __name__ == "__main__":
         report(args.report)
     else:
         try:
-            receive(args.rx)
+            receive(args.rx, args.ftp)
         except KeyboardInterrupt:
             pass

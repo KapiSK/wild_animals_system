@@ -19,6 +19,10 @@ def _worker(pipe, settings, job):
             data = Path(image["path"]).read_bytes()
             if len(data) != image["bytes"] or digest(data) != image["sha256"]:
                 raise ValueError("corpus changed after planning")
+        if settings.get("image_protocol") == "ftp":
+            from ftp_images import send_images
+            send_images(pipe, settings, job)
+            return
         headers = {"X-Device-Id": job["device_id"], "X-Cycle-Id": job["cycle_id"]}
         steps = [("/upload", im) for im in job["images"]] + [("/complete", None)]
         for endpoint, im in steps:

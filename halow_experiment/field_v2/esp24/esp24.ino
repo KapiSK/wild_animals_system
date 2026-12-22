@@ -13,6 +13,8 @@ JsonDocument manifest;
 const char *paths[] = {"/day.jpg", "/night.jpg", "/vegetation.jpg"};
 uint8_t payload[4096];
 bool ready = false;
+String ftpPassword;
+#include "ftp_upload.h"
 
 bool record(String id, String phase, String status, String value = "") {
   String row = id + "," + phase + "," + status + "," + millis() + ",";
@@ -98,6 +100,10 @@ bool tcpTest(String id) {
 }
 
 bool images(String id, uint32_t budget, uint32_t start) {
+  if (ftpPassword.length()) {
+    ImageFTP ftp;
+    return ftp.upload(id, ftpPassword, budget, start);
+  }
   WiFiClient sock;
   HTTPClient http;
   http.setReuse(true);
@@ -143,7 +149,7 @@ bool images(String id, uint32_t budget, uint32_t start) {
 
 void measure(String mode, int metres) {
   point = device + "_v2_" + mode + "_" + metres + "m_" + String(esp_random(), HEX);
-  if (!record(point, "point", "start")) { Serial.println("SD log error"); return; }
+  if (!record(point, "point", "start", ftpPassword.length() ? "ftp" : "http")) { Serial.println("SD log error"); return; }
   WiFi.disconnect();
   delay(200);
   WiFi.begin(ssid.c_str(), password.c_str());
@@ -196,6 +202,14 @@ void setup() {
   if (!cfg || deserializeJson(settings,cfg)) { Serial.println("wifi.json error"); return; }
   ssid = settings["ssid"].as<String>();
   password = settings["password"].as<String>();
+  if (!settings["ftp_password"].isNull()) {
+    ftpPassword = settings["ftp_password"] | "";
+    if (ftpPassword.length() < 12 || ftpPassword.length() > 96) {
+      Serial.println("ftp_password error");
+      return;
+    }
+  }
+  Serial.println(ftpPassword.length() ? "Images: FTP" : "Images: HTTP");
   if (!settings["ssid"].is<const char*>() || !settings["password"].is<const char*>() ||
       !receiver.fromString(settings["receiver"] | "")) { Serial.println("settings error"); return; }
   File f = SD.open("/images.json");
