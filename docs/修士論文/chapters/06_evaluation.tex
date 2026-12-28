@@ -14,8 +14,8 @@
 また，ローカル通信範囲の拡張性を検証するため，第\ref{sec:system-halow-testbed}節の実験環境を用いたWi-Fi HaLowの距離別画像転送実験を行う．
 
 \subsection{実験環境と機材}
-2.4\,GHz Wi-Fiの通信距離，初期プロトタイプ（HTTP転送設定）における通知処理時間の予備測定，および外部電源遮断を用いないマイコン単体待機構成の消費電力測定には，ESP32-S3カメラモジュール（XIAO ESP32S3 Sense，単体のDeep-sleep待機），Raspberry Pi 4BおよびNEC Aterm HT100LNを用いる．
-これに対し，提案システムの統合動作確認，区間別計時ログによる通知処理時間の測定，および電源遮断構成の消費電力測定には，第\ref{chap:system}章で構築した提案エッジカメラ（XIAO ESP32S3 Plus，OV5640，およびPIC16LF18313＋MOSFET電源遮断回路），エッジサーバ（Raspberry Pi 4B）およびクラウドサーバを用いる．
+2.4\,GHz Wi-Fiの通信距離，初期プロトタイプ（HTTP転送設定）における通知処理時間の予備測定，および外部電源遮断を用いないマイコン単体待機構成の消費電力測定には，ESP32-S3カメラモジュール（XIAO ESP32S3 Sense，単体のDeep-sleep待機），Raspberry Pi 4BおよびNEC Aterm HT100LN\cite{AtermHT100LN}を用いる．
+これに対し，提案システムの統合動作確認，区間別計時ログによる通知処理時間の測定，および電源遮断構成の消費電力測定には，第\ref{chap:system}章で構築した提案エッジカメラ（XIAO ESP32S3 Plus，OV5640，およびPIC16LF18313＋MOSFET電源遮断回路），エッジサーバ（Raspberry Pi 4BおよびI-O DATA UD-LT2）ならびにクラウドサーバを用いる．
 電流測定時の基準供給電圧は5.0\,Vとし，無線通信の評価は晴天時の屋外見通し環境を基本とする．
 \writehere{統合動作確認，通知処理時間の再測定，Wi-Fi HaLow実験および消費電力測定の実施日，測定場所，使用測定器（電流・電圧計の型番，サンプリング周期），供給電圧・電池構成を記入する．}
 
@@ -294,7 +294,7 @@ MD陽性のうちYOLOv8nが陰性とする割合は，昼間が$13/208\simeq6.3\
 
 \subsection{エッジサーバと通信機器の消費電力}
 Raspberry Pi 4B単体のアイドル時の電流は，供給電圧5.0\,Vにおいて405〜410\,mAであり，電力は約2.03〜2.05\,Wとなる．
-LTEルータ（NEC Aterm HT100LN）の仕様上の最大消費電力は約6\,W\cite{AtermHT100LN}であるが，負荷時の電源設計には，画像受信，一次選別（YOLOv8n推論），クラウドサーバへの転送および待機を含むシステム全体の実測電力量が必要となる\cite{Cavalcante2026}．
+LTEルータ（I-O DATA UD-LT2）の仕様上の標準消費電力は6.2\,W（typ）\cite{IODATA_UDLT2}であるが，負荷時の電源設計には，画像受信，一次選別（YOLOv8n推論），クラウドサーバへの転送および待機を含むシステム全体の実測電力量が必要となる\cite{Cavalcante2026}．
 表\ref{tab:eval-edge-power}に，エッジサーバおよび通信機器の状態別消費電力の測定結果を示す．
 
 \begin{table}[tp]

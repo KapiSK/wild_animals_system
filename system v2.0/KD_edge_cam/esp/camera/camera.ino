@@ -1268,20 +1268,20 @@ namespace lux {
 constexpr int THRESH = 2800;
 } // namespace lux
 
-// 画像名の d/n は撮影モードを示す。無効時も配線確認用にCDS値を残す。
+// 画像名の d/n は撮影モードを示す。固定時も配線確認用にCdS値を残す。
 static bool configureCaptureFlash() {
   const int v = analogRead(hw::PIN_CDS);
-  if (!CAMERA_FLASH_ENABLED) {
-    digitalWrite(hw::PIN_FLASH, LOW);
-    LOG_PRINTF("[LUX ] CDS Pin=%u, Value=%d (ignored)\n", hw::PIN_CDS, v);
-    LOG_PRINTLN("[LED ] Flash OFF (disabled)");
-    return false;
-  }
-  const bool night = (v < lux::THRESH);
+  const bool automatic = CAMERA_FLASH_ENABLED == 1;
+  const bool night = automatic ? (v < lux::THRESH) : (CAMERA_FLASH_ENABLED == 2);
   digitalWrite(hw::PIN_FLASH, night ? HIGH : LOW);
-  LOG_PRINTF("[LUX ] CDS Pin=%u, Value=%d, Threshold=%d -> %s\n", hw::PIN_CDS,
-             v, lux::THRESH, night ? "NIGHT" : "DAY");
-  LOG_PRINTF("[LED ] Flash %s\n", night ? "ON" : "OFF");
+  if (automatic) {
+    LOG_PRINTF("[LUX ] CDS Pin=%u, Value=%d, Threshold=%d -> %s\n", hw::PIN_CDS,
+               v, lux::THRESH, night ? "NIGHT" : "DAY");
+  } else {
+    LOG_PRINTF("[LUX ] CDS Pin=%u, Value=%d (ignored)\n", hw::PIN_CDS, v);
+  }
+  LOG_PRINTF("[LED ] Flash %s (%s)\n", night ? "ON" : "OFF",
+             automatic ? "auto" : "forced");
   return night;
 }
 

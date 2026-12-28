@@ -6,15 +6,16 @@
 #endif
 
 #ifndef CAMERA_WIFI_PASSWORD
-#define CAMERA_WIFI_PASSWORD ""
+#define CAMERA_WIFI_PASSWORD "wakaW1sat0"
 #endif
 
-// 撮影照明: 0 = 常時消灯・昼モード固定、1 = CDS連動で夜間のみ点灯。
+// 撮影照明: 0 = 強制消灯、1 = CdS自動判定、2 = 撮影中のみ強制点灯（実験用）。
 #ifndef CAMERA_FLASH_ENABLED
-#define CAMERA_FLASH_ENABLED 0
+#define CAMERA_FLASH_ENABLED 2
 #endif
-static_assert(CAMERA_FLASH_ENABLED == 0 || CAMERA_FLASH_ENABLED == 1,
-              "CAMERA_FLASH_ENABLED must be 0 or 1");
+static_assert(CAMERA_FLASH_ENABLED == 0 || CAMERA_FLASH_ENABLED == 1 ||
+              CAMERA_FLASH_ENABLED == 2,
+              "CAMERA_FLASH_ENABLED must be 0 (off), 1 (auto) or 2 (on)");
 
 #define CAMERA_TRANSPORT_HTTP 0
 #define CAMERA_TRANSPORT_FTP 1
