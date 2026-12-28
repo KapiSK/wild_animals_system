@@ -1,68 +1,68 @@
-% The three columns follow the original camera / edge / cloud layout.
+% 3列の座標は装置ごとに固定し，装置間の通信だけを破線で示す．
 \resizebox{\linewidth}{!}{%
-\begin{tikzpicture}[x=1mm,y=-1mm,font=\sffamily\gtfamily\fontsize{9}{11}\selectfont,
-  line width=.52pt,>=Stealth,
-  box/.style={draw,align=center,minimum width=35mm,minimum height=8mm,inner sep=1mm},
-  test/.style={diamond,draw,aspect=2.8,inner sep=.5mm,minimum width=32mm,minimum height=11mm,fill=black!5},
-  stop/.style={box,rounded corners=3mm,minimum width=19mm,fill=black!5},
-  head/.style={box,fill=black!80,text=white,minimum width=49mm,font=\gtfamily\bfseries\small},
-  msg/.style={->,dashed,line width=.7pt},
-  lab/.style={font=\gtfamily\fontsize{8}{9}\selectfont,inner sep=.7mm,fill=white}]
-\node[head] at (24,0) {エッジカメラ};
-\node[head] at (77,0) {エッジサーバ};
-\node[head] at (130,0) {クラウドサーバ};
-\node[box] (watch) at (24,13) {PICによるPIR監視};
-\node[test] (pir) at (24,28) {動体検知？};
-\node[box] (on) at (24,43) {主基板に給電};
-\node[test] (night) at (24,58) {夜間？};
-\node[box] (light) at (24,73) {補助照明を点灯};
-\node[box] (shoot) at (24,87) {3枚を連続撮影・保存};
-\node[box] (send) at (24,101) {Wi-Fiで3枚を送信};
-\node[box] (ack) at (24,115) {受領応答を確認};
-\node[box] (done) at (24,129) {PICに完了信号を送出};
-\node[box] (off) at (24,143) {主基板への給電を遮断};
-\foreach \a/\b in {watch/pir,on/night,light/shoot,shoot/send,ack/done,done/off}
+\begin{tikzpicture}[
+  x=1mm,y=-1mm,font=\sffamily\gtfamily\fontsize{9.5}{11.5}\selectfont,
+  line width=.48pt,>=Stealth,
+  process/.style={draw,align=center,minimum width=37mm,minimum height=8mm,inner sep=.8mm},
+  decision/.style={draw,diamond,aspect=2.7,inner sep=.4mm,minimum width=34mm,minimum height=12mm},
+  finish/.style={process,minimum width=21mm,minimum height=10mm,rounded corners=5mm},
+  branch/.style={font=\rmfamily\fontsize{9}{10}\selectfont,inner sep=.6mm},
+  link/.style={->,dash pattern=on 2.8pt off 1.9pt,line width=.55pt}]
+\foreach \x/\titletext in {26/エッジカメラ,82/エッジサーバ,137/クラウドサーバ}{
+  \node[font=\gtfamily\bfseries\small] at (\x,0) {\titletext};
+  \draw[line width=.8pt] (\x-25,5) -- (\x+25,5);
+}
+% カメラは主基板を切った後，抑制区間を経て監視へ戻る．
+\node[process]  (watch) at (26,15) {PIRセンサの出力を監視};
+\node[decision] (pir)   at (26,31) {動体を検知？};
+\node[process]  (on)    at (26,47) {主基板に給電};
+\node[decision] (night) at (26,63) {夜間？};
+\node[process]  (light) at (26,79) {補助照明を点灯};
+\node[process]  (shoot) at (26,93) {3枚を連続撮影・保存};
+\node[process]  (send)  at (26,107) {Wi-Fiで3枚を送信};
+\node[process]  (ack)   at (26,121) {受領応答を確認};
+\node[process]  (done)  at (26,135) {PICに完了信号を送信};
+\node[process]  (off)   at (26,149) {主基板への給電を遮断};
+\node[process]  (hold)  at (26,163) {再起動を一定時間抑制};
+\foreach \a/\b in {watch/pir,on/night,light/shoot,shoot/send,ack/done,done/off,off/hold}
   \draw[->] (\a) -- (\b);
-\draw[->] (pir) -- node[lab,right]{はい} (on);
-\draw[->] (pir.east) -- (47,28) node[lab,above left]{いいえ} |- (watch.east);
-\draw[->] (night) -- node[lab,right]{夜間} (light);
-\draw[->] (night.east) -- (47,58) node[lab,above left]{昼間} |- (shoot.east);
-\draw[->] (off.west) -- (1,143) |- (watch.west);
-\node[box] (receive) at (77,15) {画像を受信・保存};
-\node[box] (reply) at (77,30) {受領応答を返信};
-\node[box] (yolo) at (77,49) {YOLOによる一次選別};
-\node[test] (pass) at (77,67) {動物候補あり？};
-\node[box] (lte) at (77,88) {LTEで3枚を転送};
-\node[stop] (reject) at (77,115) {転送せず終了};
-\draw[msg] (send.east) -- (51,101) |- (receive.west);
-\draw[msg] (reply.west) -- (56,30) |- (ack.east);
-\draw[->] (receive) -- (reply);
-\draw[->] (reply) -- (yolo);
-\draw[->] (yolo) -- (pass);
-\draw[->] (pass) -- node[lab,right]{はい} (lte);
-\draw[->] (pass.west) -- (58,67) -- (58,115) -- (reject.west);
-\node[lab,anchor=west] at (58.5,77) {いいえ};
-\node[box] (cloud) at (130,15) {画像を受信・保存};
-\node[box] (md) at (130,30) {MegaDetectorで再判定};
-\node[test] (animal) at (130,47) {動物を検出？};
-\node[stop] (end) at (130,64) {通知せず終了};
-\node[box] (job) at (130,81) {通知ジョブを登録};
-\node[box,minimum width=21mm] (mail) at (117,105) {画像付き\\メール送信};
-\node[box,minimum width=23mm] (species) at (143,105) {SpeciesNetで\\種分類};
-\node[box] (stats) at (130,126) {種・対策グループ別集計};
-\node[box] (web) at (130,143) {Web上の統計・地図を更新};
-\draw[msg] (lte.east) -- (103,88) |- (cloud.west);
+\draw[->] (pir) -- node[branch,right]{Yes} (on);
+\draw[->] (pir.east) -- (51,31) node[branch,above left]{No} |- (watch.east);
+\draw[->] (night) -- node[branch,right]{Yes} (light);
+\draw[->] (night.east) -- (51,63) node[branch,above left]{No} |- (shoot.east);
+\draw[->] (hold.west) -- (1,163) |- (watch.west);
+% 受領応答は一次選別より先に返す．
+\node[process]  (receive) at (82,15) {画像を受信・保存};
+\node[process]  (reply)   at (82,31) {受領応答を返信};
+\node[process]  (yolo)    at (82,63) {YOLOで一次選別};
+\node[decision] (pass)    at (82,93) {動物候補あり？};
+\node[finish]   (reject)  at (70,121) {転送せず\\終了};
+\node[process,minimum width=22mm,minimum height=10mm] (lte) at (95,121) {LTEで\\3枚を転送};
+\draw[link] (send.east) -- (54,107) |- (receive.west);
+\draw[link] (reply.west) -- (57,31) |- (ack.east);
+\foreach \a/\b in {receive/reply,reply/yolo,yolo/pass}
+  \draw[->] (\a) -- (\b);
+\draw[->] (pass.west) -- (60,93) -- (60,107) node[branch,above right]{No} -| (reject.north);
+\draw[->] (pass.east) -- (104,93) -- (104,107) node[branch,above left]{Yes} -| (lte.north);
+% 再判定後はメール送信と種分類を別々に処理する．
+\node[process]  (cloud) at (137,15) {画像を受信・保存};
+\node[process]  (md) at (137,31) {MegaDetectorで再判定};
+\node[decision] (animal) at (137,55) {動物を検出？};
+\node[finish] (end) at (124,79) {通知せず\\終了};
+\node[process,minimum width=22mm,minimum height=10mm] (job) at (150,79) {通知ジョブを\\登録};
+\node[process,minimum width=22mm,minimum height=10mm] (mail) at (124,107) {画像付き\\メールを送信};
+\node[process,minimum width=22mm,minimum height=10mm] (species) at (150,107) {SpeciesNetで\\種分類};
+\node[process] (stats) at (137,135) {種・対策グループ別に集計};
+\node[process] (web) at (137,163) {統計と地図をWebに表示};
+\draw[link] (lte.east) -- (110,121) |- (cloud.west);
 \draw[->] (cloud) -- (md);
 \draw[->] (md) -- (animal);
-\draw[->] (animal) -- node[lab,right]{いいえ} (end);
-\draw[->] (animal.east) -- (153,47) -- (153,81) -- (job.east);
-\node[lab] at (153,57) {はい};
-\draw (job.south) -- (130,92);
-\fill (130,92) circle (.7mm);
-\draw[->] (130,92) -| (mail.north);
-\draw[->] (130,92) -| (species.north);
-\node[lab] at (143,96) {非同期};
-\draw[->] (species.south) -- (143,116) -| (stats.north);
+\draw[->] (animal.west) -- (115,55) -- (115,67) node[branch,above right]{No} -| (end.north);
+\draw[->] (animal.east) -- (159,55) -- (159,67) node[branch,above left]{Yes} -| (job.north);
+\draw[->] (job) -- (species);
+\fill (150,93) circle (.65mm);
+\draw[->] (150,93) -| (mail.north);
+\draw[->] (species.south) -- (150,121) -| (stats.north);
 \draw[->] (stats) -- (web);
 \end{tikzpicture}%
 }
