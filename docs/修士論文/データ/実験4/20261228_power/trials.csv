@@ -1,0 +1,25 @@
+﻿trial,state,mode,segment,status,raw_file,voltage_V,duration_s,mean_mA,peak_mA,cycle_id,rssi_dBm,bytes,sample_rate_Hz,start_s,notes,end_s
+idle01,idle,,full,ok,raw/idle01.csv,4.8,180,0.8116076381,1.018775,,,,100000,0,"2026-12-28; 4.8 V setpoint; [0,180) s; 169 samples below 500 uA retained; no capture surge observed",180
+night01,night,2,full,ok,raw/pilot_on_night.csv,4.8,17.3966,188.12379086,724.194563,,,,10000,22.7987,"Waveform only; assumed 4.8 V mode 2; >10 mA bounds. Sampled peak only, prior 100 kS/s overrange. Receipt confirmed by user; night log not checked.",40.1953
+night02,night,2,full,ok,raw/pilot_on_night.csv,4.8,17.3959,188.146158,712.766438,,,,10000,278.3991,"Waveform only; assumed 4.8 V mode 2; >10 mA bounds. Sampled peak only, prior 100 kS/s overrange. Receipt confirmed by user; night log not checked.",295.795
+night03,night,2,full,ok,raw/pilot_on_night.csv,4.8,17.9272,187.61380586,697.7775,,,,10000,627.2941,"Waveform only; assumed 4.8 V mode 2; >10 mA bounds. Sampled peak only, prior 100 kS/s overrange. Receipt confirmed by user; night log not checked.",645.2213
+night04,night,2,full,,raw/night04.csv,4.8,,,,,,,,,,
+night05,night,2,full,,raw/night05.csv,4.8,,,,,,,,,,
+night06,night,2,full,,raw/night06.csv,4.8,,,,,,,,,,
+night07,night,2,full,,raw/night07.csv,4.8,,,,,,,,,,
+night08,night,2,full,,raw/night08.csv,4.8,,,,,,,,,,
+night09,night,2,full,,raw/night09.csv,4.8,,,,,,,,,,
+night10,night,2,full,,raw/night10.csv,4.8,,,,,,,,,,
+day01,day,0,full,ok,raw/pilot_on_day.csv,4.8,18.5722,171.46142854566503,476.922563,E072A1FA44F8-47600678,-28,278455,10000,10.0368,4.8 V assumed. Forced OFF; 3 JPEG receipts confirmed; bytes excludes log. WiFi 1551 ms. Sampled peak only.,28.609
+day02,day,0,full,exclude,raw/pilot_on_day.csv,4.8,30.2897,171.40215528931617,463.494219,E072A1FA44F8-47600679,-44,285616,10000,308.5023,4.8 V assumed. Forced OFF; 3 JPEG receipts confirmed; bytes excludes log. WiFi 13052 ms. Sampled peak only. Excluded post hoc from typical operation comparison due to prolonged WiFi connection; transfer succeeded.,338.792
+day03,day,0,full,ok,raw/pilot_on_day.csv,4.8,20.0616,174.03871866715514,461.483344,E072A1FA44F8-47600680,-27,285193,10000,570.9453,4.8 V assumed. Forced OFF; 3 JPEG receipts confirmed; bytes excludes log. WiFi 2050 ms. Sampled peak only.,591.0069
+day04,day,0,full,ok,raw/pilot_on_day.csv,4.8,19.8531,173.28307058117872,477.934906,E072A1FA44F8-47600681,-25,285678,10000,832.0861,4.8 V assumed. Forced OFF; 3 JPEG receipts confirmed; bytes excludes log. WiFi 2051 ms. Sampled peak only.,851.9392
+day05,day,0,full,,raw/day05.csv,4.8,,,,,,,,,,
+day06,day,0,full,,raw/day06.csv,4.8,,,,,,,,,,
+day07,day,0,full,,raw/day07.csv,4.8,,,,,,,,,,
+day08,day,0,full,,raw/day08.csv,4.8,,,,,,,,,,
+day09,day,0,full,,raw/day09.csv,4.8,,,,,,,,,,
+day10,day,0,full,,raw/day10.csv,4.8,,,,,,,,,,
+cooldown01,cooldown,,full,,raw/cooldown01.csv,4.8,,,,,,,,,,
+heartbeat01,heartbeat,,full,,raw/heartbeat01.csv,4.8,,,,,,,,,,
+pilot_on,night,2,full,pilot,raw/pilot_on.csv,4.8,16.12398,188.603760,,,,,100000,17.57177,"Full CSV 0-43.98591 s. Cycle from first to last >10 mA. Four samples above 1 A; peak invalid; energy approximate only. LED and transfer timing inferred, receipt unverified.",33.69575

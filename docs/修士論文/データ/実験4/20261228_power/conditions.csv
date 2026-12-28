@@ -1,0 +1,15 @@
+﻿field,value
+prepared,2026-12-28T16:30:47.155589+09:00
+date,2026-12-28
+board_id,
+camera,XIAO ESP32S3 Plus + OV5640
+input,J1
+AP,UD-LT2
+distance_m,
+instrument,PPK2 COM14
+software_version,Power Profiler 4.4.1 / nRF Connect 5.4.1
+peak_check_method,Separate instrument (user confirmed peak below 1 A)
+peak_check_mA,
+battery_Wh,
+usable_fraction,
+notes,idle01: Source Meter / 4.8 V at J1 / no ESP USB
