@@ -1,0 +1,7 @@
+﻿trial,state,mode,segment,status,raw_file,voltage_V,duration_s,mean_mA,peak_mA,cycle_id,rssi_dBm,bytes,sample_rate_Hz,start_s,notes,end_s,adc,threshold,flash,receipt_count
+day01,day,1,full,,raw/cds_day.csv,4.8,,,,,,,10000,,,,,2000,,
+day02,day,1,full,,raw/cds_day.csv,4.8,,,,,,,10000,,,,,2000,,
+day03,day,1,full,,raw/cds_day.csv,4.8,,,,,,,10000,,,,,2000,,
+night01,night,1,full,ok,../20261228_power/raw/pilot_on_night2.csv,4.8,20.5963,187.18998971589554,628.3625629999999,,,,10000,44.6376,"Waveform complete. Assumed auto mode, threshold 2000 and 4.8 V. ADC, flash and FTP unverified. Sampled peak only.",65.2339,,2000,,
+night02,night,1,full,ok,../20261228_power/raw/pilot_on_night2.csv,4.8,20.8074,187.01904609788346,734.4345629999999,,,,10000,297.8511,"Waveform complete. Assumed auto mode, threshold 2000 and 4.8 V. ADC, flash and FTP unverified. Sampled peak only.",318.6585,,2000,,
+night03,night,1,full,ok,../20261228_power/raw/pilot_on_night2.csv,4.8,21.339,187.39212781183278,734.81125,,,,10000,551.2775,"Waveform complete. Assumed auto mode, threshold 2000 and 4.8 V. ADC, flash and FTP unverified. Sampled peak only.",572.6165,,2000,,

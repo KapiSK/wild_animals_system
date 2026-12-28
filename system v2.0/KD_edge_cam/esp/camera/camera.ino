@@ -1265,7 +1265,7 @@ static bool saveCurrentLogChunkToSD(const char* label) {
  * 昼夜判定（CDS）と撮影用照明制御
  ***********************************************************/
 namespace lux {
-constexpr int THRESH = 2800;
+constexpr int THRESH = 2000;
 } // namespace lux
 
 // 画像名の d/n は撮影モードを示す。固定時も配線確認用にCdS値を残す。

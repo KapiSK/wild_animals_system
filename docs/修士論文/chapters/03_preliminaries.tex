@@ -3,9 +3,9 @@
 
 本章では，提案システムの設計と評価に必要な技術要素として，PIRセンサによる動体検知と撮影画像の特性，動物検出・種分類モデル，外部電源遮断制御を含むハードウェア基盤，およびWi-Fi HaLow無線通信の仕組みを整理する．
 
-\section{PIR動体検知とカメラトラップ画像の特性}
+\section{PIR動体検知とセンサカメラ画像の特性}
 \label{sec:background-trail-camera}
-トレイルカメラの動体検知には，対象と背景の赤外線放射の変化を焦電素子とフレネルレンズで捉えるPIR（Passive Infrared）センサが広く用いられる\cite{Welbourne2016}．
+センサカメラの動体検知には，対象と背景の赤外線放射の変化を焦電素子とフレネルレンズで捉えるPIR（Passive Infrared）センサが広く用いられる\cite{Welbourne2016}．
 一度の検知に伴う連写枚数，撮影間隔，感度および設置高さは動物の捕捉率に影響する\cite{Burton2015}．
 PIRセンサの出力形式には，比較器を内蔵して二値の検知信号を出力する方式\cite{PanasonicPIR}と，増幅後のアナログ電圧を出力し外部マイコンのA/D変換器（ADC）で閾値判定を行う方式\cite{PanasonicPIRAnalog}がある．
 後者は静止時の基準電圧に対する上下の閾値幅をソフトウェアで設定できる特徴を持つ．
@@ -14,9 +14,9 @@ PIRセンサの出力形式には，比較器を内蔵して二値の検知信�
 特に補助照明を用いる夜間撮影では，照明の到達距離の制約に対象の移動ブレや植生による遮蔽が重なり，暗部での低コントラストによる未検出が生じやすい\cite{Tan2022}．
 また，農地周辺では農作業者や車両が撮影される場合があり\cite{Takagi2019}，背景のみが写る空撮影画像とは区別されるものの，野生動物を対象とする監視ではいずれも動物を含まない非対象画像となる．
 空撮影画像は，日照や風による草木・カメラ自体の揺れへのPIR反応\cite{Newey2015,Welbourne2016}や，検知から撮影までの対象の画角外移動によって発生し，連続撮影サイクル内に動物画像と空撮影画像が混在する場合もある．
-こうした空撮影画像を含む非対象画像を除外するため，物体検出モデルによる自動選別が用いられる\cite{Newey2015,Beery2019,BeeryMegaDetector}．
+こうした空撮影画像を含む非対象画像を除外するため，物体検出モデルによる自動選別が用いられる\cite{Beery2019,BeeryMegaDetector}．
 
-\section{カメラトラップ画像の物体検出と動物種分類}
+\section{センサカメラ画像の物体検出と動物種分類}
 \label{sec:background-detection}
 \subsection{YOLOv8による軽量物体検出}
 YOLO（You Only Look Once）は，1回の順伝播処理で画像内の複数物体の検出枠，クラスおよび信頼度スコアを推定する物体検出手法である\cite{Redmon2016}．
@@ -25,10 +25,10 @@ COCOデータセット（80クラス）\cite{Lin2014}の事前学習モデルで
 信頼度閾値を下げると誤検出（非対象画像の通過）が増える一方で見逃しを抑えられるため，段階的選別の前段では再現率を優先した閾値設定が重要となる．
 
 \subsection{MegaDetectorとSpeciesNet}
-MegaDetectorは，多様な地域のカメラトラップ画像から動物，人および車両の検出枠と信頼度を出力する汎用物体検出モデルであり，新規設置地点の背景に対する高い汎化性能を持つ\cite{BeeryMegaDetector,MegaDetectorDocs}．
+MegaDetectorは，多様な地域のセンサカメラ画像から動物，人および車両の検出枠と信頼度を出力する汎用物体検出モデルであり，新規設置地点の背景に対する高い汎化性能を持つ\cite{BeeryMegaDetector,MegaDetectorDocs}．
 動物の種名は出力しないが，空撮影の除外や後段の種分類器への入力領域抽出に広く利用されている\cite{Beery2019,BeeryMegaDetector}．
 
-SpeciesNetは，カメラトラップ画像を対象に2,400種以上の野生動物等を分類するグローバルモデルおよびソフトウェア基盤である\cite{Gadot2024,SpeciesNetDocs,Rajmohan2026}．
+SpeciesNetは，センサカメラ画像を対象に2,400種以上の野生動物等を分類するグローバルモデルおよびソフトウェア基盤である\cite{Gadot2024,SpeciesNetDocs,Rajmohan2026}．
 MegaDetectorが出力した動物検出枠を切り出して分類器へ入力し，さらに撮影国の情報を用いて生息地域外の候補を科・属などの上位分類階級へ繰り上げるジオフェンス補正を備える\cite{Gadot2024}．
 このように汎用物体検出と領域切り出し型の種分類を組み合わせることで，背景への過学習を抑えつつ動物の有無判定と種名推定を分担できる．
 
@@ -46,7 +46,7 @@ Microchip Technologyの8ビットマイコンPIC16LF18313は，低消費電力�
 
 \section{Wi-Fi HaLowによる無線通信}
 \label{sec:background-halow}
-Wi-Fi HaLowは，1\,GHz未満（Sub-1\,GHz）の周波数帯を利用するIEEE 802.11ah規格\cite{IEEE80211ah}に基づく無線LAN技術であり，IPネットワークとの親和性を保ちつつ広範囲のIoT機器を収容できる\cite{Tian2021,HaLowOverview,HaLowMM6108,NewracomNRC7394}．
+Wi-Fi HaLowは，1\,GHz未満（Sub-1\,GHz）の周波数帯を利用するIEEE 802.11ah規格\cite{IEEE80211ah}に基づく無線LAN技術であり，IPネットワークとの親和性を保ちつつ広範囲のIoT機器を収容できる\cite{Tian2021}．
 実機評価においても，屋外での数百m〜約1\,km規模の到達性と，LoRaなどの狭帯域LPWAでは伝送が困難な監視画像の転送に適用可能なスループットが報告されている\cite{Maudet2023,Hakim2025,Rahman2026Sensors}．
 ただし，実効通信距離と速度は送信出力，チャネル帯域幅，アンテナ条件および樹木・建物による見通し外（NLOS）遮蔽に左右される\cite{Maudet2023,Hakim2025}．
 また，2.4\,GHz帯のESP32-S3内蔵無線LANとは直接通信できないため\cite{ESP32S3}，利用には対応無線子機またはブリッジ構成が必要となる．

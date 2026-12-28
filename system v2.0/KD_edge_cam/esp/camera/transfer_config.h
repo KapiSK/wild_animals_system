@@ -11,7 +11,7 @@
 
 // 撮影照明: 0 = 強制消灯、1 = CdS自動判定、2 = 撮影中のみ強制点灯（実験用）。
 #ifndef CAMERA_FLASH_ENABLED
-#define CAMERA_FLASH_ENABLED 2
+#define CAMERA_FLASH_ENABLED 1
 #endif
 static_assert(CAMERA_FLASH_ENABLED == 0 || CAMERA_FLASH_ENABLED == 1 ||
               CAMERA_FLASH_ENABLED == 2,

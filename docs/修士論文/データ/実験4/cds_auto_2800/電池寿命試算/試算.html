@@ -1,0 +1,18 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>エッジカメラ 電池寿命試算</title>
+<style>body{max-width:680px;margin:5vh auto;padding:0 20px;color:#163645;background:#f6f8fa;font:16px/1.7 sans-serif}h1{font-size:24px}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:15px}input{display:block;width:90%;font-size:20px;padding:6px;color:inherit;border:1px solid #9bb7c2;border-radius:6px}article{margin:25px 0;background:#11394a;color:white;border-radius:12px;padding:20px}strong{font-size:32px}small{display:block}meter{width:100%;height:26px}</style>
+<h1>エッジカメラの電池寿命試算</h1><p>単3形eneloop 12本（4本直列の3組分を想定）・4.8 V換算<br>CdS自動制御・閾値2800・画像3枚で1回</p>
+<form id="f"><section>
+<label>昼の総起動回数/日<input type="number" min="0" step="any" required value="5"></label>
+<label>夜の総起動回数/日<input type="number" min="0" step="any" required value="5"></label>
+<label>容量（mAh/本）<input type="number" min="1" required value="2000"></label>
+<label>利用可能な割合（%）<input type="number" min="1" max="100" required value="75"></label>
+<label>監視電流（mA）<input type="number" min="0.001" step="any" required value="0.8116076381"></label></section></form>
+<article aria-live="polite" id="result"></article>
+<p>昼夜の回数には定期起動も含めてください。約6時間無検知で1回起動し、撮影後に再計時します。無検知が続く場合は昼2回・夜2回が目安です。</p>
+<small>撮影後の抑制時間は221秒。実際の稼働日数は気温や電池の劣化、通信状況によって変わります。</small>
+<script>const f=document.querySelector('form'),o=document.querySelector('article'),a=[[242.7687, 5.270141846106445], [241.91423333333333, 5.438531220348267]];
+function calc(){let [d,n,c,u,i]=Array.from(f.elements,x=>x.valueAsNumber),h=24-(a[0][0]*d+a[1][0]*n)/3600;
+if(!f.checkValidity()||h<0){o.textContent='入力値と1日あたりの起動回数を確認してください。';return}
+let w=h*i*4.8,e=w+a[0][1]*d+a[1][1]*n;
+o.innerHTML='<strong>約 '+(4.8*3*c*u/100/e).toFixed(1)+' 日</strong><br>1日の消費電力量　'+e.toFixed(2)+' mWh<br>通常監視の割合　'+(100*w/e).toFixed(1)+'%<meter min="0" max="1" value="'+w/e+'"></meter>'}
+f.oninput=calc;f.onsubmit=e=>e.preventDefault();calc()</script></html>

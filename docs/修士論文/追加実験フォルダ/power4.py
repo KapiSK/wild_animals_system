@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from statistics import mean, stdev
 
+SUMMARY_ROOT = Path(__file__).resolve().parents[1] / "データ" / "実験4"
+
 
 def write(file, header, rows):
     with file.open("x", newline="", encoding="utf-8-sig") as f:
@@ -40,7 +42,7 @@ def init(folder):
     print(folder)
 
 
-def summarize(folder):
+def summarize(folder, *, cds=False):
     groups = defaultdict(list)
     rows = []
     seen = set()
@@ -54,7 +56,7 @@ def summarize(folder):
             seen.add((key, seg))
             if state not in ("idle", "night", "day", "cooldown", "heartbeat") or seg not in ("full", "A", "B"):
                 raise ValueError(f"{key}: 区間・状態を確認")
-            if state in ("day", "night") and r["mode"] != {"day":"0","night":"2"}[state]:
+            if state in ("day", "night") and r["mode"] != ("1" if cds else {"day":"0","night":"2"}[state]):
                 raise ValueError(f"{key}: 照明設定が不一致")
             raw = folder / r["raw_file"]
             if not raw.is_file() or raw.stat().st_size == 0:
@@ -74,8 +76,9 @@ def summarize(folder):
             groups[state, seg].append((t, v*current, peak, energy))
     if not rows:
         raise ValueError("status=ok の測定がありません")
-    dest = folder / datetime.now().strftime("summary_%Y%m%d_%H%M%S_%f")
-    dest.mkdir()
+    dest = SUMMARY_ROOT / folder.resolve().name / datetime.now().strftime("summary_%Y%m%d_%H%M%S_%f")
+    dest.mkdir(parents=True)
+    (dest / "trials.csv").write_bytes((folder / "trials.csv").read_bytes())
     write(dest/"energy.csv", "trial,state,segment,s,mean_mW,peak_mA,mC,mAh,mWh", rows)
     stats = []
     for (state, seg), values in groups.items():
@@ -87,10 +90,13 @@ def summarize(folder):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("action", choices=["init", "summary"])
+    cli.add_argument("action", choices=["init", "summary", "summary-cds"])
     cli.add_argument("folder", type=Path)
     args = cli.parse_args()
     try:
-        (init if args.action == "init" else summarize)(args.folder)
+        if args.action == "init":
+            init(args.folder)
+        else:
+            summarize(args.folder, cds=args.action == "summary-cds")
     except (ValueError, OSError, KeyError) as exc:
         cli.error(str(exc))
