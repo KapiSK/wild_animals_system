@@ -1,23 +1,27 @@
 \chapter{提案手法}
 \label{chap:system}
 
-本研究では，撮影，画像選別ならびに通知・統計管理を3層に分担し，広域通信の前に転送対象を絞るとともに，屋外端末の待機消費を抑えつつ即時通知と出現統計管理を両立する通信効率に優れたエッジ-クラウド監視システムを提案する．
-本章では，提案するエッジカメラ，エッジサーバおよびクラウドサーバの構成と処理設計を述べ，最後にローカル通信範囲の拡張に向けたWi-Fi HaLow実験環境を示す．
+本研究では，撮影，画像選別，通知・統計管理を3層に分担し，撮影端末の待機電力と広域回線に送る画像数を抑える監視システムを提案する．
+本章では各層の設計と，通信範囲の拡張に向けたWi-Fi HaLow実験環境を示す．
 
 \section{システム全体構成}
 提案システムは，エッジカメラ，エッジサーバおよびクラウドサーバの3層で構成する（図\ref{fig:system-overview}）．
-図中の軽量AIはエッジサーバでの一次選別を，高精度AIはクラウドサーバでの再判定および後段の動物種分類を表す．
+図中の軽量AIは一次選別を，高精度AIは再判定と種分類を表す．
 表\ref{tab:system-components}に，各層の主要構成と役割を示す．
 
 \begin{figure}[tp]
   \centering
-  \includegraphics[width=0.95\linewidth]{img/system_structure.png}
-  \caption{提案システムの3層構成．複数のエッジカメラから画像をエッジサーバに集約し，一次選別を通過した画像をLTE回線経由でクラウドサーバへ転送する．}
+  \begin{tikzpicture}
+    \node[inner sep=0] (overview) {\includegraphics[width=0.95\linewidth]{img/system_structure.png}};
+    \node[anchor=north,align=center,font=\small\gtfamily] at ([xshift=0.326\linewidth,yshift=-21mm]overview.center) {非同期の種分類\\出現統計・地図表示};
+  \end{tikzpicture}
+  \caption{提案システムの3層構成．複数のエッジカメラから画像をエッジサーバに集約し，一次選別を通過した画像をLTE回線経由でクラウドサーバへ転送する．クラウドサーバは動物の出現を通知し，出現統計を管理する．}
   \label{fig:system-overview}
 \end{figure}
 
 Satoら\cite{Sato2022}の親機・子機への機能分離を踏まえ，本構成では撮影地点から推論用計算機と広域通信機器を切り離してエッジサーバへ集約する．
-マイコン上で高精度な物体検出を行うと計算時間に伴う通電時間の増大やモデル軽量化による見逃しを招くため，エッジカメラは通信費のかからないローカルWi-Fiで撮影画像を短時間送信した直後にPICマイコンで電源を物理遮断し，推論は常時給電のエッジサーバへ任せることで，エッジカメラの省電力化と広域通信量の削減を両立する．
+撮影端末で推論を行う場合，推論処理の間も主基板への給電が必要になる．
+そこで，推論を常時給電のエッジサーバに移し，エッジカメラはローカル送信後に主基板への給電を遮断できる構成とする．
 
 \begin{table}[tp]
   \centering
@@ -29,8 +33,8 @@ Satoら\cite{Sato2022}の親機・子機への機能分離を踏まえ，本構�
     構成層 & 主要機器・使用モデル & 主な役割 \\
     \midrule
     エッジカメラ & XIAO ESP32S3 Plus＋OV5640，PIC16LF18313＋MOSFET，PaPIRs（EKMC2606812K），CdSセンサ & 動体検知・物理電源遮断制御，連続撮影，ローカル転送 \\
-    エッジサーバ & Raspberry Pi 4B（メモリ4\,GB），I-O DATA UD-LT2，YOLOv8n（COCO事前学習） & 複数カメラの画像集約，撮影サイクル単位の一次選別，共有LTE回線経由の転送 \\
-    クラウドサーバ & MegaDetector v5a，SpeciesNet v4.0.3a & 動物再判定・即時メール通知，非同期の動物種・対策グループ分類，出現統計・地図のWeb可視化 \\
+    エッジサーバ & Raspberry Pi 4B（メモリ4\,GB），I-O DATA UD-LT2，軽量物体検出モデル（基本実装：YOLOv8n） & 複数カメラの画像集約，撮影サイクル単位の一次選別，共有LTE回線経由の転送 \\
+    クラウドサーバ & MegaDetector（基本実装：v5a），SpeciesNet v4.0.3a & 動物再判定・即時メール通知，非同期の動物種・対策グループ分類，出現統計・地図のWeb可視化 \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -38,12 +42,12 @@ Satoら\cite{Sato2022}の親機・子機への機能分離を踏まえ，本構�
 \subsection{システム全体の処理フロー}
 図\ref{fig:system-flow}に，3層間の処理フローを示す．
 PICマイコンの給電で起動したエッジカメラは撮影・ローカル送信後に電源を遮断し，エッジサーバは一次選別を通過した画像群のみをクラウドサーバへ転送する．
-クラウドサーバは再判定によるメール通知を先行実行し，動物検出イベントの種分類を非同期に行って出現統計へ反映する．
+クラウドサーバは再判定で動物を検出すると通知ジョブを登録する．種分類を非同期に実行し，結果を出現統計へ反映する．
 
 \begin{figure}[tp]
   \centering
-  \includegraphics[width=\linewidth,height=0.72\textheight,keepaspectratio]{img/system_flow_eng.png}
-  \caption{エッジカメラ，エッジサーバおよびクラウドサーバの基本処理フロー．エッジカメラの待機制御にPICマイコンによる電源遮断を用い，エッジサーバでの一次選別およびクラウドサーバでの再判定・非同期種分類・Web管理を連携させる．}
+  \input{img/system_flow.tex}
+  \caption[撮影から通知・統計更新までの処理フロー]{撮影から通知・統計更新までの処理フロー（通信成功時）．実線は各装置内の処理，破線は装置間の通信を示す．主基板の給電遮断と一次選別は受領応答後に独立して進む．}
   \label{fig:system-flow}
 \end{figure}
 
@@ -53,7 +57,7 @@ PICマイコンの給電で起動したエッジカメラは撮影・ローカ�
 
 \begin{figure}[tp]
   \centering
-  \includegraphics[width=0.48\linewidth,height=0.48\textheight,keepaspectratio]{img/camera_node_exterior.jpg}
+  \includegraphics[width=0.48\linewidth,height=0.41\textheight,keepaspectratio]{img/camera_node_exterior.jpg}
   \caption{エッジカメラの外観．上部アンテナおよび筐体前面の補助照明LEDアレイ・CdSセンサ，OV5640カメラレンズ，フレネルレンズ付きPIRセンサ（EKMC2606812K）を備える．}
   \label{fig:camera-node-exterior}
 \end{figure}
@@ -70,12 +74,12 @@ PICマイコンの給電で起動したエッジカメラは撮影・ローカ�
 
 \begin{figure}[tp]
   \centering
-  \includegraphics[width=0.68\linewidth,height=0.48\textheight,keepaspectratio]{img/edge_server_exterior.jpg}
+  \includegraphics[width=0.68\linewidth,height=0.41\textheight,keepaspectratio]{img/edge_server_exterior.jpg}
   \caption{エッジサーバおよび屋外電源設備の外観．単管パイプ架台に太陽光パネル，Raspberry Pi 4BおよびLTEルータを収容する防水ボックス，ならびに蓄電池収納ケースを設置している．}
   \label{fig:edge-server-exterior}
 \end{figure}
 
-一次選別には，軽量モデルの中で精度と処理時間のバランスに優れ\cite{Adhikari2025}，CPUのみで動作するRaspberry Pi上でも静止画の一次選別に適用できるCOCOデータセット\cite{Lin2014}事前学習のYOLOv8n\cite{UltralyticsYOLOv8}を用いる．
+一次選別には，軽量モデルの中で精度と処理時間のバランスに優れ\cite{Adhikari2025}，CPUのみで動作するRaspberry Pi上でも静止画の一次選別に適用できる軽量物体検出モデルを用いる（基本実装はCOCOデータセット\cite{Lin2014}事前学習のYOLOv8n\cite{UltralyticsYOLOv8}とし，第\ref{chap:evaluation}章で複数モデルを比較選定する）．
 撮影サイクル$k$を構成する画像を$x_{k,1},x_{k,2},x_{k,3}$，信頼度閾値を$\tau_{\mathrm{edge}}$とし，画像$x$で動物クラスの最大信頼度が$\tau_{\mathrm{edge}}$以上の場合に$d_{\mathrm{edge}}(x)=1$，それ以外を$0$とすると，サイクル単位の陽性判定$D_k$は次式で表せる．
 \begin{equation}
   D_k=\max_{j\in\{1,2,3\}}d_{\mathrm{edge}}(x_{k,j})．
@@ -90,7 +94,7 @@ PICマイコンの給電で起動したエッジカメラは撮影・ローカ�
 
 \begin{figure}[tp]
   \centering
-  \includegraphics[width=0.72\linewidth,height=0.48\textheight,keepaspectratio]{img/edge_site_overview.jpg}
+  \includegraphics[width=0.72\linewidth,height=0.41\textheight,keepaspectratio]{img/edge_site_overview.jpg}
   \caption{屋外設置の全体外観．左支柱の上段にエッジカメラを配置し，右側にエッジサーバおよび屋外電源設備を設置している．}
   \label{fig:edge-site-overview}
 \end{figure}
@@ -99,31 +103,10 @@ PICマイコンの給電で起動したエッジカメラは撮影・ローカ�
 クラウドサーバは，エッジサーバから転送された画像群を集約し，再判定による即時通知，非同期の動物種分類，およびWebインタフェースによる出現統計の提供を担う．
 
 \subsection{再判定・即時通知と非同期動物種分類}
-再判定にはMegaDetector v5a\cite{MegaDetectorDocs}を用い，動物を検出したイベントについて検出枠付き画像を添付したメールを即時に送信する．
+再判定にはMegaDetector\cite{MegaDetectorDocs}（基本実装はv5aとし，第\ref{chap:evaluation}章でv6および併用を比較する）を用い，撮影サイクル内の少なくとも1枚で動物を検出すると，当該サイクルを1件の観測イベントとして扱う．通知が有効な場合，複数枚で検出しても通知ジョブは1件とし，検出スコアが最も高い画像に検出枠を付けてメールに添付する．
 MegaDetectorは動物種を区別しないため，後段としてSpeciesNet v4.0.3a\cite{Gadot2024,SpeciesNetDocs,Rajmohan2026}による動物種分類を統合する．
-通知遅延の増加を防ぐため，メール通知経路と種分類処理を非同期に分離し，種分類の完了を待たずにメール通知を先行させる．
-種分類ではMegaDetectorの動物検出枠を入力として日本向けジオフェンス補正\cite{Gadot2024}を適用し，推定種を獣害対策上の対策グループ（シカ類・イノシシ類・クマ類等）へ対応付ける．
-
-\subsection{Webインタフェースによる出現統計の提供}
-第\ref{chap:research-background}章で述べた獣害対策の立案支援に向け，既往のクラウド管理基盤や半自動確認ワークフローの設計\cite{Ahumada2020,Hitchcock2026}を参考に，クラウドサーバ上で観測結果を一覧・可視化するWebインタフェースを構築する．
-本Webインタフェースでは，撮影イベント単位で以下の統計情報を提供できる．
-\begin{enumerate}
-  \item \textbf{対策グループ別および動物種別の出現内訳}：防護柵の構造選定や対策の優先順位付けに資する獣種ごとの観測件数．
-  \item \textbf{地点（カメラ）別の観測件数と地図表示}：国土地理院タイル\cite{GSITiles}を用いた地図上での監視地点と観測履歴の空間分布．
-  \item \textbf{時間帯別・曜日別・日別の出現推移}：日本時間における時間帯別（0時〜23時）ヒストグラム，曜日別傾向および日別の観測推移．
-\end{enumerate}
-これらの統計は期間・地点・分類の条件で絞り込み可能であり，CSV形式で出力して外部の対策検討資料へ転用できる．
-さらに，SpeciesNetによる自動推定結果に対し，管理者が実画像を目視確認して記録した修正結果を統計集計へ優先反映する仕組みを備えることで，出現統計の信頼性を維持する．
-\writehere{クラウドサーバのWebインタフェース画面（観測ダッシュボードの統計グラフおよび国土地理院タイル地図表示）のスクリーンショット図をここに掲載する．}
-
-\section{ローカル通信範囲拡張に向けたWi-Fi HaLow実験環境}
-\label{sec:system-halow-testbed}
-第\ref{sec:background-halow}節で述べたWi-Fi HaLow（IEEE 802.11ah）は，実機評価で長距離の画像伝送への適合性が示されており\cite{Maudet2023,Hakim2025,Rahman2026Sensors}，2.4\,GHz Wi-Fiの通信範囲を拡張する技術候補である．
-その画像転送性能を検証するため，提案システムとは独立した実験環境を構築する（図\ref{fig:halow-testbed}）．
-
-実験環境は，送信端末（Raspberry Pi 4B＋BeatCraft BC-11AH-A2\cite{BeatCraftBC11AHA2}），アクセスポイント（silex AP-100AH(JP)\cite{SilexAP100AH}，ブリッジ構成），および有線LAN接続の受信端末（Raspberry Pi 4B）からなる．
-送信端末とアクセスポイントの間をIEEE 802.11ah\cite{IEEE80211ah}（国内920\,MHz帯\cite{ARIB_STDT108}）で接続し，HTTPにより保存済みJPEG画像3枚を転送して受信側で保存・計時記録を行う．
-本実験環境はローカル無線区間の画像伝送評価に特化しており，測定条件と評価結果は第\ref{sec:eval-halow}節で述べる．
+メール送信と種分類は別のジョブで処理する．このため，通知の開始条件に種分類の完了を含めない．
+種分類ではMegaDetectorの動物検出枠を入力とし，日本向けジオフェンス補正\cite{Gadot2024}を適用する．推定種を獣害対策に用いる分類群（以下，対策グループ）に対応付ける．対策グループにはシカ類，イノシシ類，クマ類等がある．
 
 \begin{figure}[tp]
   \centering
@@ -141,3 +124,24 @@ MegaDetectorは動物種を区別しないため，後段としてSpeciesNet v4.
   \caption{Wi-Fi HaLow画像転送実験の構成．測定対象の経路にLTE回線とクラウドサーバは含まない．}
   \label{fig:halow-testbed}
 \end{figure}
+
+\subsection{Webインタフェースによる出現統計の提供}
+第\ref{chap:research-background}章で述べた獣害対策の立案支援に向け，既往のクラウド管理基盤や半自動確認ワークフローの設計\cite{Ahumada2020,Hitchcock2026}を参考に，クラウドサーバ上で観測結果を一覧・可視化するWebインタフェースを構築する．
+観測件数はイベント単位で集計する．種別集計では同一イベント内の同一種を1件と数え，複数種を含む場合は各種に1件ずつ計上する．このため，種別件数の合計はイベント総数を超える場合がある．本Webインタフェースでは以下の統計情報を提供する．
+\begin{enumerate}
+  \item \textbf{対策グループ別および動物種別の出現内訳}：防護柵の構造選定や対策の優先順位付けに資する獣種ごとの観測件数．
+  \item \textbf{地点（カメラ）別の観測件数と地図表示}：国土地理院タイル\cite{GSITiles}を用いた地図上での監視地点と観測履歴の空間分布．
+  \item \textbf{時間帯別・曜日別・日別の出現推移}：日本時間における時間帯別（0時〜23時）ヒストグラム，曜日別傾向および日別の観測推移．
+\end{enumerate}
+これらの統計は期間・地点・分類の条件で絞り込み可能であり，CSV形式で出力して外部の対策検討資料へ転用できる．
+管理者が画像を目視確認して分類を修正した場合は，修正結果を優先して集計する．
+\writehere{クラウドサーバのWebインタフェース画面（観測ダッシュボードの統計グラフおよび国土地理院タイル地図表示）のスクリーンショット図をここに掲載する．}
+
+\section{ローカル通信範囲拡張に向けたWi-Fi HaLow実験環境}
+\label{sec:system-halow-testbed}
+長距離の画像伝送に適したWi-Fi HaLow\cite{Maudet2023,Hakim2025,Rahman2026Sensors}の性能を，提案システムから独立した実験環境（図\ref{fig:halow-testbed}）で評価する．
+
+
+実験環境は，送信端末（Raspberry Pi 4B＋BeatCraft BC-11AH-A2\cite{BeatCraftBC11AHA2}），アクセスポイント（silex AP-100AH(JP)\cite{SilexAP100AH}，ブリッジ構成），および有線LAN接続の受信端末（Raspberry Pi 4B）からなる．
+送信端末とアクセスポイントの間をIEEE 802.11ah\cite{IEEE80211ah}（国内920\,MHz帯\cite{ARIB_STDT108}）で接続し，HTTPにより保存済みJPEG画像3枚を転送して受信側で保存・計時記録を行う．
+測定条件は第\ref{sec:eval-halow}節で述べる．

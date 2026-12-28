@@ -18,14 +18,14 @@ PIRセンサの出力形式には，比較器を内蔵して二値の検知信�
 
 \section{センサカメラ画像の物体検出と動物種分類}
 \label{sec:background-detection}
-\subsection{YOLOv8による軽量物体検出}
+\subsection{YOLO系軽量物体検出モデル}
 YOLO（You Only Look Once）は，1回の順伝播処理で画像内の複数物体の検出枠，クラスおよび信頼度スコアを推定する物体検出手法である\cite{Redmon2016}．
-その軽量モデルであるYOLOv8n\cite{UltralyticsYOLOv8}は計算負荷が小さく，CPUのみで動作するエッジ機器への実装に適する．
+その軽量モデルであるYOLOv8n\cite{UltralyticsYOLOv8}をはじめとする小型モデル群（YOLOv10n\cite{YOLOv10}やYOLO11n\cite{UltralyticsYOLO11}等）は計算負荷が小さく，CPUのみで動作するエッジ機器への実装に適する．
 COCOデータセット（80クラス）\cite{Lin2014}の事前学習モデルでは，国内の野生動物が個別のクラスとして定義されているとは限らないが，外観が類似する既存の動物クラスへの応答と低い信頼度閾値を組み合わせることで，動物候補を含む画像の一次選別に利用できる．
 信頼度閾値を下げると誤検出（非対象画像の通過）が増える一方で見逃しを抑えられるため，段階的選別の前段では再現率を優先した閾値設定が重要となる．
 
 \subsection{MegaDetectorとSpeciesNet}
-MegaDetectorは，多様な地域のセンサカメラ画像から動物，人および車両の検出枠と信頼度を出力する汎用物体検出モデルであり，新規設置地点の背景に対する高い汎化性能を持つ\cite{BeeryMegaDetector,MegaDetectorDocs}．
+MegaDetector（v5a\cite{MegaDetectorDocs}やv6\cite{PyTorchWildlife}等の版が存在する）は，多様な地域のセンサカメラ画像から動物，人および車両の検出枠と信頼度を出力する汎用物体検出モデルであり，新規設置地点の背景に対する高い汎化性能を持つ\cite{BeeryMegaDetector,MegaDetectorDocs}．
 動物の種名は出力しないが，空撮影の除外や後段の種分類器への入力領域抽出に広く利用されている\cite{Beery2019,BeeryMegaDetector}．
 
 SpeciesNetは，センサカメラ画像を対象に2,400種以上の野生動物等を分類するグローバルモデルおよびソフトウェア基盤である\cite{Gadot2024,SpeciesNetDocs,Rajmohan2026}．
@@ -38,11 +38,12 @@ Espressif SystemsのESP32-S3は，デュアルコアプロセッサ，2.4\,GHz�
 Seeed StudioのXIAO ESP32S3 SenseおよびXIAO ESP32S3 Plusは，ESP32-S3にPSRAMとFlashメモリを実装した小型モジュールであり，カメラとmicroSDカードを接続して撮影からWi-Fi転送までを実行できる\cite{XIAOESP32S3}．
 ESP32-S3は省電力モードとしてLight-sleepやDeep-sleepを備えるが\cite{ESP32S3}，カメラモジュールや周辺回路への給電経路が維持される基板構成では，マイコンチップ単体を休止させても装置全体の待機電流を十分に下げられない場合がある．
 
-この基板全体の待機消費を解消する手法が，超低消費電力マイコンとMOSFET等の電源スイッチによる外部電源遮断制御である．
+主基板の待機電力を低減する手法が，超低消費電力マイコンとMOSFET等の電源スイッチによる外部電源遮断制御である．
 Microchip Technologyの8ビットマイコンPIC16LF18313は，低消費電力動作（eXtreme Low Power）に対応し，10ビットADC，低速発振器およびタイマを内蔵する\cite{PIC16LF18313}．
 待機中は主マイコンとカメラ回路への給電をMOSFETで物理的に遮断し，PICマイコンがスリープと周期復帰を繰り返しながらPIR電圧監視のみを担うことで，待機電力を大幅に削減できる．
 
-一方，複数端末からの画像を常時待ち受けて集約や軽量推論を実行するゲートウェイ用途には，LinuxベースのRaspberry Pi OS上でネットワーク通信や推論処理を一括実行できるシングルボードコンピュータのRaspberry Pi 4 Model B（以下，Raspberry Pi 4B）が広く用いられる\cite{RaspberryPi4,RaspberryPiOS}．
+一方，複数端末からの画像を常時待ち受けて集約や軽量推論を実行するゲートウェイ用途には，シングルボードコンピュータのRaspberry Pi 4 Model B（以下，Raspberry Pi 4B）が広く用いられる\cite{RaspberryPi4}．
+同機はLinuxベースのRaspberry Pi OS上でネットワーク通信や推論処理を一括実行できる\cite{RaspberryPiOS}．
 
 \section{Wi-Fi HaLowによる無線通信}
 \label{sec:background-halow}
