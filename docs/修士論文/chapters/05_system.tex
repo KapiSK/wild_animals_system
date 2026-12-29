@@ -87,6 +87,27 @@ Satoら\cite{Sato2022}の親機・子機への機能分離を踏まえ，本構�
 \end{figure}
 
 一次選別には，Raspberry Pi 4BのCPU上で動作するYOLO系軽量モデルを用いる．エッジ機器での精度と処理時間の関係\cite{Adhikari2025}を踏まえ，COCO\cite{Lin2014}で事前学習したYOLOv8n\cite{UltralyticsYOLOv8}等の公式配布モデルを比較する．第\ref{chap:evaluation}章でモデルごとに信頼度閾値（\texttt{conf}）を変え，採用するモデルと閾値を選定する．
+
+\begin{table}[tp]
+  \centering
+  \caption{一次選別のモデル比較で動物として扱うクラス}
+  \label{tab:edge-coco-classes}
+  \small
+  \begin{tabular}{rl@{\hspace{4em}}rl}
+    \toprule
+    クラスID & クラス名 & クラスID & クラス名 \\
+    \midrule
+    14 & bird  & 19 & cow \\
+    15 & cat   & 20 & elephant \\
+    16 & dog   & 21 & bear \\
+    17 & horse & 22 & zebra \\
+    18 & sheep & 23 & giraffe \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+\newpage
+人手で正解ラベルを付与した画像を用いる比較実験では，表\ref{tab:edge-coco-classes}の10クラスを動物の検出対象とする．クラスIDには，YOLOの公式配布モデルで用いられる0始まりの番号を示す．人（\texttt{person}）や車両の検出だけでは転送対象に含めない．
+
 撮影サイクル$k$を構成する画像を$x_{k,1},x_{k,2},x_{k,3}$，信頼度閾値を$\tau_{\mathrm{edge}}$とし，画像$x$で動物クラスの最大信頼度が$\tau_{\mathrm{edge}}$以上の場合に$d_{\mathrm{edge}}(x)=1$，それ以外を$0$とすると，サイクル単位の陽性判定$D_k$は次式で表せる．
 \begin{equation}
   D_k=\max_{j\in\{1,2,3\}}d_{\mathrm{edge}}(x_{k,j})．
